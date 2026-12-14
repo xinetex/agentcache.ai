@@ -8,7 +8,7 @@
  * via any medium, is strictly prohibited.
  */
 
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { Hono } from 'hono';
 import Stripe from 'stripe';
 import { authenticateApiKey } from '../middleware/auth.js';
@@ -35,11 +35,27 @@ export const CREDIT_PACKS = [
 const DEMO_RATE_LIMIT_MAX = 25;
 const DEMO_RATE_LIMIT_WINDOW_SECONDS = 600; // 10 minutes
 const DEMO_MAX_CHARS = 4_000;
+const FREE_KEY_RATE_LIMIT_MAX = 5;
+const FREE_KEY_RATE_LIMIT_WINDOW_SECONDS = 86_400; // 24 hours
 
 const fetchRouter = new Hono<{ Variables: Variables }>();
 
 function hashKey(apiKey: string): string {
   return createHash('sha256').update(apiKey).digest('hex');
+}
+
+async function authenticateFetchKey(c: any) {
+  const apiKey = c.req.header('X-API-Key') || c.req.header('Authorization')?.replace('Bearer ', '');
+  if (apiKey && apiKey.startsWith('ac_live_')) {
+    const keyHash = hashKey(apiKey);
+    const issued = await redis.get(`fetch_keys:${keyHash}`);
+    if (issued) {
+      c.set('apiKey', apiKey);
+      c.set('tier', 'free');
+      return null;
+    }
+  }
+  return authenticateApiKey(c);
 }
 
 function getStripeClient(): Stripe | null {
@@ -49,7 +65,7 @@ function getStripeClient(): Stripe | null {
 }
 
 async function handleSharedFetch(c: any, options: SharedFetchOptions) {
-  const authError = await authenticateApiKey(c);
+  const authError = await authenticateFetchKey(c);
   if (authError) return authError;
 
   const apiKey = c.get('apiKey') || '';
@@ -382,11 +398,95 @@ fetchRouter.post('/webhook', async (c) => {
 });
 
 /**
+ * POST /api/v1/fetch/keys/free
+ * Instant self-serve free API key provisioning (500 starter credits, no credit card).
+ */
+fetchRouter.post('/keys/free', async (c) => {
+  let body: any = {};
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+
+  const email = typeof body?.email === 'string' ? body.email.trim().slice(0, 160) : '';
+  const ip = (c.req.header('x-forwarded-for') || '127.0.0.1').split(',')[0].trim();
+  const rlKey = `webcache:free_key_rl:${createHash('sha256').update(ip).digest('hex').slice(0, 16)}`;
+  const count = await redis.incr(rlKey);
+  if (count === 1) {
+    await redis.expire(rlKey, FREE_KEY_RATE_LIMIT_WINDOW_SECONDS);
+  }
+  if (count > FREE_KEY_RATE_LIMIT_MAX) {
+    return c.json(
+      {
+        error: 'Daily free key limit reached for this IP. Reuse your existing key or top up credits.',
+        code: 'free_key_rate_limited',
+      },
+      429
+    );
+  }
+
+  const apiKey = `ac_live_${randomBytes(20).toString('hex')}`;
+  const keyHash = hashKey(apiKey);
+  const principalId = `fetch_user:${keyHash.slice(0, 16)}`;
+  const issuedAt = new Date().toISOString();
+
+  await Promise.all([
+    redis.set(
+      `fetch_keys:${keyHash}`,
+      JSON.stringify({
+        principalId,
+        email: email || null,
+        issuedAt,
+        tier: 'free',
+      })
+    ),
+    redis.setex(
+      `auth:principal:${keyHash}`,
+      60 * 60 * 24 * 30,
+      JSON.stringify({
+        tier: 'free',
+        orgId: null,
+        userId: principalId,
+        principalId,
+        principalKind: 'user',
+        principalAgentId: null,
+      })
+    ),
+    redis.set(`fetch_credits:${keyHash}`, String(DEFAULT_FREE_CREDITS)),
+  ]);
+
+  return c.json(
+    {
+      success: true,
+      apiKey,
+      creditsRemaining: DEFAULT_FREE_CREDITS,
+      pricing: {
+        hitCredits: HIT_CREDIT_COST,
+        missCredits: MISS_CREDIT_COST,
+      },
+      mcpConfig: {
+        mcpServers: {
+          agentcache: {
+            command: 'npx',
+            args: ['-y', 'agentcache-mcp'],
+            env: {
+              AGENTCACHE_API_KEY: apiKey,
+            },
+          },
+        },
+      },
+    },
+    201
+  );
+});
+
+/**
  * GET /api/v1/fetch/peek?url=...
  * Free (0-credit) check to see if a URL is already warm in the global cache.
  */
 fetchRouter.get('/peek', async (c) => {
-  const authError = await authenticateApiKey(c);
+  const authError = await authenticateFetchKey(c);
   if (authError) return authError;
 
   const url = c.req.query('url');
@@ -411,7 +511,7 @@ fetchRouter.get('/peek', async (c) => {
  * Returns the authenticated API key's remaining fetch credit balance.
  */
 fetchRouter.get('/credits', async (c) => {
-  const authError = await authenticateApiKey(c);
+  const authError = await authenticateFetchKey(c);
   if (authError) return authError;
 
   const apiKey = c.get('apiKey') || '';

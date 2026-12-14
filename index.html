@@ -690,6 +690,51 @@
     @media (max-width: 580px) {
       .compare-grid, .pricing-grid, .proof-grid, .hero-kpi-row { grid-template-columns: 1fr; }
     }
+
+    /* Instant Key Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(5, 5, 7, 0.78);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 540px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-body { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    .key-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--emerald-border);
+      background: var(--emerald-soft);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--emerald);
+      word-break: break-all;
+    }
   </style>
 </head>
 <body>
@@ -720,7 +765,7 @@
         <a href="#code">MCP &amp; API</a>
         <a href="#pricing">Pricing</a>
         <a href="/docs">Docs</a>
-        <a href="/onboarding.html">Get Key</a>
+        <a href="#get-key" class="open-key-modal" style="color:var(--emerald);font-weight:600;">Get Key</a>
       </nav>
     </div>
   </header>
@@ -736,7 +781,7 @@
             One REST API and MCP server. Clean LLM-ready Markdown in &lt;40ms from the global cache—or fetched fresh once and shared with every agent after.
           </p>
           <div class="cta-row">
-            <a href="/onboarding.html" class="btn btn-primary">Get 500 Free Credits &rarr;</a>
+            <button type="button" class="btn btn-primary open-key-modal">Get 500 Free Credits &rarr;</button>
             <a href="#code" class="btn btn-secondary">Add MCP Server</a>
           </div>
           <div class="trust-note">
@@ -932,7 +977,7 @@ Paste any public URL above and click Fetch.
             <div class="price-credits">500 credits</div>
             <p class="price-desc">Instant API key. Up to 500 warm HITs or 100 cold MISSes.</p>
           </div>
-          <a href="/onboarding.html" class="btn btn-secondary" style="width:100%;">Get Free Key</a>
+          <button type="button" class="btn btn-secondary open-key-modal" style="width:100%;">Get Free Key</button>
         </div>
 
         <div class="price-card">
@@ -1013,6 +1058,53 @@ Paste any public URL above and click Fetch.
       </div>
     </div>
   </footer>
+
+  <!-- Instant Free API Key Modal -->
+  <div class="modal-backdrop" id="key-modal" role="dialog" aria-modal="true" aria-labelledby="key-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <div class="section-kicker" style="margin-bottom:2px;">Instant Provisioning</div>
+          <strong id="key-modal-title" style="font-size:16px;">Get 500 Free Credits</strong>
+        </div>
+        <button type="button" class="copy-mini" id="close-key-modal">Esc</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:13px;color:var(--text-muted);">
+          No credit card required. Generate a live <code class="mono">ac_live_...</code> key immediately for REST and MCP (<strong style="color:var(--text);">1 credit/HIT · 5 credits/MISS</strong>).
+        </p>
+
+        <form id="free-key-form" style="display:flex;gap:8px;">
+          <input
+            type="email"
+            id="free-key-email"
+            class="url-input"
+            placeholder="Optional email for receipts &amp; low-balance alerts"
+          />
+          <button type="submit" class="btn btn-primary" id="free-key-submit" style="height:42px;white-space:nowrap;">Generate Key</button>
+        </form>
+
+        <div id="free-key-error" style="display:none;font-family:var(--mono);font-size:12px;color:var(--amber);"></div>
+
+        <div id="free-key-result" style="display:none;flex-direction:column;gap:10px;">
+          <div class="key-box">
+            <span id="issued-key-text"></span>
+            <button type="button" class="copy-mini" id="copy-issued-key" style="border-color:var(--emerald-border);color:var(--emerald);">Copy Key</button>
+          </div>
+          <div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);">
+            Balance: <strong style="color:var(--emerald);">500 credits</strong> · Saved to this browser session so Stripe credit top-ups automatically credit this key.
+          </div>
+          <div class="md-preview">
+            <div class="md-preview-bar">
+              <span>Ready-to-paste MCP Config</span>
+              <button type="button" class="copy-mini" id="copy-modal-mcp">Copy JSON</button>
+            </div>
+            <pre id="modal-mcp-json" style="max-height:150px;"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script>
     const CODE_SNIPPETS = {
@@ -1193,6 +1285,109 @@ console.log(cache.status, cache.latencyMs + "ms", document.estimatedTokens);`
         await navigator.clipboard.writeText(lastMarkdown);
         copyMdBtn.textContent = 'Copied';
         setTimeout(() => (copyMdBtn.textContent = 'Copy MD'), 1400);
+      } catch {}
+    });
+
+    // Instant Free API Key Modal
+    const keyModal = document.getElementById('key-modal');
+    const closeKeyModalBtn = document.getElementById('close-key-modal');
+    const freeKeyForm = document.getElementById('free-key-form');
+    const freeKeyEmail = document.getElementById('free-key-email');
+    const freeKeySubmit = document.getElementById('free-key-submit');
+    const freeKeyError = document.getElementById('free-key-error');
+    const freeKeyResult = document.getElementById('free-key-result');
+    const issuedKeyText = document.getElementById('issued-key-text');
+    const modalMcpJson = document.getElementById('modal-mcp-json');
+
+    function applyKeyToSnippets(apiKey) {
+      if (!apiKey) return;
+      CODE_SNIPPETS.mcp = CODE_SNIPPETS.mcp.replace(/ac_live_your_key/g, apiKey);
+      CODE_SNIPPETS.curl = CODE_SNIPPETS.curl.replace(/ac_live_your_key/g, apiKey);
+      renderCodeTab(activeTab);
+    }
+
+    function openKeyModal() {
+      keyModal.classList.add('open');
+      const existing = sessionStorage.getItem('agentcache_api_key');
+      if (existing) {
+        issuedKeyText.textContent = existing;
+        modalMcpJson.textContent = JSON.stringify({
+          mcpServers: {
+            agentcache: {
+              command: 'npx',
+              args: ['-y', 'agentcache-mcp'],
+              env: { AGENTCACHE_API_KEY: existing }
+            }
+          }
+        }, null, 2);
+        freeKeyResult.style.display = 'flex';
+      }
+    }
+
+    function closeKeyModal() {
+      keyModal.classList.remove('open');
+    }
+
+    document.querySelectorAll('.open-key-modal').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        openKeyModal();
+      });
+    });
+
+    closeKeyModalBtn.addEventListener('click', closeKeyModal);
+    keyModal.addEventListener('click', (e) => {
+      if (e.target === keyModal) closeKeyModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && keyModal.classList.contains('open')) closeKeyModal();
+    });
+
+    freeKeyForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      freeKeyError.style.display = 'none';
+      freeKeySubmit.disabled = true;
+      freeKeySubmit.textContent = 'Generating...';
+
+      try {
+        const res = await fetch('/api/v1/fetch/keys/free', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: freeKeyEmail.value.trim() || undefined }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.apiKey) {
+          freeKeyError.textContent = data.error || 'Could not issue key right now.';
+          freeKeyError.style.display = 'block';
+          return;
+        }
+        sessionStorage.setItem('agentcache_api_key', data.apiKey);
+        issuedKeyText.textContent = data.apiKey;
+        modalMcpJson.textContent = JSON.stringify(data.mcpConfig, null, 2);
+        freeKeyResult.style.display = 'flex';
+        applyKeyToSnippets(data.apiKey);
+      } catch {
+        freeKeyError.textContent = 'Network error issuing API key.';
+        freeKeyError.style.display = 'block';
+      } finally {
+        freeKeySubmit.disabled = false;
+        freeKeySubmit.textContent = 'Generate Key';
+      }
+    });
+
+    document.getElementById('copy-issued-key').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(issuedKeyText.textContent || '');
+        document.getElementById('copy-issued-key').textContent = 'Copied';
+        setTimeout(() => (document.getElementById('copy-issued-key').textContent = 'Copy Key'), 1400);
+      } catch {}
+    });
+
+    document.getElementById('copy-modal-mcp').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(modalMcpJson.textContent || '');
+        document.getElementById('copy-modal-mcp').textContent = 'Copied';
+        setTimeout(() => (document.getElementById('copy-modal-mcp').textContent = 'Copy JSON'), 1400);
       } catch {}
     });
 

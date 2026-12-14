@@ -254,5 +254,34 @@ describe('SharedFetchCacheService', () => {
       });
       expect([200, 503]).toContain(unconfiguredStripe.status);
     });
+
+    it('provisions an instant free API key with 500 credits that immediately authenticates on /credits and /peek', async () => {
+      const issueRes = await app.request('/api/v1/fetch/keys/free', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-forwarded-for': '203.0.113.42',
+        },
+        body: JSON.stringify({ email: 'builder@example.com' }),
+      });
+
+      expect(issueRes.status).toBe(201);
+      const issued = (await issueRes.json()) as any;
+      expect(issued.success).toBe(true);
+      expect(issued.apiKey).toMatch(/^ac_live_[a-f0-9]{40}$/);
+      expect(issued.creditsRemaining).toBe(DEFAULT_FREE_CREDITS);
+
+      const creditsRes = await app.request('/api/v1/fetch/credits', {
+        headers: { Authorization: `Bearer ${issued.apiKey}` },
+      });
+      expect(creditsRes.status).toBe(200);
+      const creditsBody = (await creditsRes.json()) as any;
+      expect(creditsBody.creditsRemaining).toBe(DEFAULT_FREE_CREDITS);
+
+      const peekRes = await app.request('/api/v1/fetch/peek?url=https://docs.stripe.com/api', {
+        headers: { 'X-API-Key': issued.apiKey },
+      });
+      expect(peekRes.status).toBe(200);
+    });
   });
 });

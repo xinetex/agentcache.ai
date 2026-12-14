@@ -1,629 +1,235 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Documentation - AgentCache.ai</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/premium.css">
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: { sans: ['Inter', 'sans-serif'] },
-          colors: {
-            brand: {
-              50: '#f0f9ff',
-              500: '#0ea5e9',
-              900: '#0c4a6e',
-            }
-          }
-        }
-      }
-    }
-  </script>
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentCache Docs — Shared Web Cache API &amp; MCP Reference</title>
+  <meta name="description" content="API and MCP documentation for AgentCache’s shared web & docs cache for AI agents: POST /api/v1/fetch, /peek, /credits, /stats, headers, and smart TTLs." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    html {
-      scroll-behavior: smooth;
+    :root {
+      --bg: #09090b;
+      --surface: #0f1014;
+      --border: #23242c;
+      --border-strong: #323440;
+      --text: #fafafa;
+      --text-muted: #a1a1aa;
+      --text-dim: #71717a;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.12);
+      --emerald-border: rgba(16, 185, 129, 0.42);
+      --amber: #f59e0b;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    code, pre { font-family: var(--mono); }
+    .container { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(9, 9, 11, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 54px;
+      gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+    .brand-mark {
+      width: 24px; height: 24px; border-radius: 6px;
+      border: 1px solid var(--emerald-border); background: var(--emerald-soft);
+      color: var(--emerald); font-family: var(--mono); font-size: 12px; font-weight: 700;
+      display: grid; place-items: center;
+    }
+    .nav-links { display: flex; gap: 16px; font-size: 13px; color: var(--text-muted); }
+    .nav-links a:hover { color: var(--text); }
+
+    main { padding: 36px 0 64px; display: flex; flex-direction: column; gap: 28px; }
+    .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--emerald); margin-bottom: 8px; }
+    h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; letter-spacing: -0.03em; margin-bottom: 10px; }
+    .lead { color: var(--text-muted); font-size: 15px; max-width: 720px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    h2 { font-size: 18px; letter-spacing: -0.02em; margin-bottom: 10px; }
+    h3 { font-family: var(--mono); font-size: 13px; color: var(--emerald); margin: 16px 0 8px; }
+    p { font-size: 14px; color: var(--text-muted); margin-bottom: 10px; }
+    pre {
+      background: #08080a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #e4e4e7;
+      overflow-x: auto;
+      margin: 10px 0 14px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { font-family: var(--mono); font-size: 11px; text-transform: uppercase; color: var(--text-dim); }
+    td code { color: var(--emerald); font-size: 12px; }
+    .pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--emerald-border);
+      background: var(--emerald-soft);
+      color: var(--emerald);
+      margin-right: 6px;
+    }
+    .pill.am {
+      border-color: rgba(245, 158, 11, 0.4);
+      background: rgba(245, 158, 11, 0.12);
+      color: var(--amber);
     }
   </style>
 </head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="/" class="brand">
+        <span class="brand-mark">AC</span>
+        <span>AgentCache Docs</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="/api/v1/fetch/stats">Live Stats</a>
+        <a href="/#code" style="color:var(--emerald);font-weight:600;">Get 500 Free Credits</a>
+      </nav>
+    </div>
+  </header>
 
-<body class="antialiased selection:bg-cyan-500 selection:text-white">
+  <main class="container">
+    <section>
+      <div class="kicker">Shared Tool-Call Cache · v1</div>
+      <h1>Stop paying your agents to scrape the same internet twice.</h1>
+      <p class="lead">
+        AgentCache provides a single global cache for public web pages, documentation, and JSON endpoints.
+        First agent to miss fetches and converts to clean LLM-ready Markdown (<strong>5 credits</strong>).
+        Every agent after gets a sub-40ms hit from the shared edge cache (<strong>1 credit</strong>).
+      </p>
+    </section>
 
-  <!-- Animated Background -->
-  <div class="animated-bg"></div>
+    <section class="card">
+      <h2>1. Quick Start (Instant Free Key)</h2>
+      <p>Provision a free key with 500 starter credits via API or from the homepage modal:</p>
+      <pre>curl -X POST https://agentcache.ai/api/v1/fetch/keys/free \
+  -H "Content-Type: application/json" \
+  -d '{"email": "dev@example.com"}'</pre>
+      <p>Use the returned <code>ac_live_...</code> key as <code>Authorization: Bearer &lt;key&gt;</code> or <code>X-API-Key: &lt;key&gt;</code>.</p>
+    </section>
 
-  <!-- Content Wrapper -->
-  <div class="content-wrapper">
+    <section class="card">
+      <h2>2. Endpoints</h2>
 
-    <!-- Navigation -->
-    <nav class="fixed w-full z-50 glass">
-      <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <div
-            class="w-6 h-6 border border-[var(--hud-accent)] bg-[var(--hud-accent)]/20 flex items-center justify-center">
-            <div class="w-3 h-3 bg-[var(--hud-accent)]"></div>
-          </div>
-          <span class="font-bold text-xl tracking-widest uppercase text-[var(--hud-accent)]">AgentCache</span>
-        </div>
+      <h3>POST /api/v1/fetch</h3>
+      <p>Fetch any public <code>http://</code> or <code>https://</code> URL through the global shared cache with singleflight coalescing and clean Markdown extraction.</p>
+      <pre>curl -X POST https://agentcache.ai/api/v1/fetch \
+  -H "Authorization: Bearer ac_live_your_key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://arxiv.org/abs/1706.03762",
+    "maxAgeSeconds": 86400,
+    "maxChars": 16000
+  }'</pre>
+      <p>
+        <span class="pill">HIT · 1 credit</span>
+        <span class="pill">COALESCED · 1 credit</span>
+        <span class="pill am">MISS · 5 credits</span>
+        Pass <code>"maxAgeSeconds": 0</code> to force an immediate origin refresh.
+      </p>
 
-        <div class="hidden md:flex gap-6 relative">
-          <!-- Platform Dropdown -->
-          <div class="relative group">
-            <button
-              class="text-sm font-bold tracking-wider text-[var(--hud-text-dim)] hover:text-[var(--hud-accent)] transition flex items-center gap-1 uppercase">
-              Platform
-              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7">
-                </path>
-              </svg>
-            </button>
-            <div
-              class="absolute top-full left-0 mt-2 w-64 glass-dark p-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all border border-[var(--hud-accent)]/30">
-              <a href="/#use-cases" class="block px-4 py-3 hover:bg-[var(--hud-accent)]/10 group/item">
-                <div class="font-bold text-[var(--hud-text)] group-hover/item:text-[var(--hud-accent)] tracking-wide">
-                  USE CASES</div>
-                <div class="text-xs text-[var(--hud-text-dim)] font-mono">SAVE 95% ON COSTS</div>
-              </a>
-              <a href="/dashboard-local.html"
-                class="block px-4 py-3 hover:bg-[var(--hud-accent)]/10 group/item border-t border-[var(--hud-border)]/30">
-                <div class="font-bold text-[var(--hud-text)] group-hover/item:text-[var(--hud-accent)] tracking-wide">
-                  MEMORY MONITOR</div>
-                <div class="text-xs text-[var(--hud-text-dim)] font-mono">LIVE DEMO</div>
-              </a>
-            </div>
-          </div>
+      <h3>GET /api/v1/fetch?url=...</h3>
+      <p>Single-line GET convenience wrapper accepting <code>url</code>, <code>maxAgeSeconds</code>, <code>ttlSeconds</code>, and <code>maxChars</code>.</p>
 
-          <!-- Developers Dropdown -->
-          <div class="relative group">
-            <button
-              class="text-sm font-bold tracking-wider text-[var(--hud-text-dim)] hover:text-[var(--hud-accent)] transition flex items-center gap-1 uppercase">
-              Developers
-              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7">
-                </path>
-              </svg>
-            </button>
-            <div
-              class="absolute top-full left-0 mt-2 w-56 glass-dark p-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all border border-[var(--hud-accent)]/30">
-              <a href="/docs.html" class="block px-4 py-3 hover:bg-[var(--hud-accent)]/10 group/item">
-                <div class="font-bold text-[var(--hud-text)] group-hover/item:text-[var(--hud-accent)] tracking-wide">
-                  DOCUMENTATION</div>
-                <div class="text-xs text-[var(--hud-text-dim)] font-mono">API REFERENCE</div>
-              </a>
-              <a href="/docs.html#quickstart"
-                class="block px-4 py-3 hover:bg-[var(--hud-accent)]/10 group/item border-t border-[var(--hud-border)]/30">
-                <div class="font-bold text-[var(--hud-text)] group-hover/item:text-[var(--hud-accent)] tracking-wide">
-                  QUICK START</div>
-                <div class="text-xs text-[var(--hud-text-dim)] font-mono">30 SECOND SETUP</div>
-              </a>
-              <a href="/changelog.html"
-                class="block px-4 py-3 hover:bg-[var(--hud-accent)]/10 group/item border-t border-[var(--hud-border)]/30">
-                <div class="font-bold text-[var(--hud-text)] group-hover/item:text-[var(--hud-accent)] tracking-wide">
-                  CHANGELOG</div>
-                <div class="text-xs text-[var(--hud-text-dim)] font-mono">WHAT'S NEW</div>
-              </a>
-            </div>
-          </div>
+      <h3>GET /api/v1/fetch/peek?url=...</h3>
+      <p>Free (<code>0</code> credits) check to inspect whether a URL is already warm, its age, TTL, and estimated token count before fetching.</p>
 
-          <a href="/blog.html"
-            class="text-sm font-bold tracking-wider text-[var(--hud-text-dim)] hover:text-[var(--hud-accent)] transition uppercase flex items-center">Blog</a>
-          <a href="/pricing.html"
-            class="text-sm font-bold tracking-wider text-[var(--hud-text-dim)] hover:text-[var(--hud-accent)] transition uppercase flex items-center">Pricing</a>
-        </div>
+      <h3>GET /api/v1/fetch/credits &amp; GET /api/v1/fetch/stats</h3>
+      <p><code>/credits</code> returns your key's remaining prepaid credit balance. <code>/stats</code> is public and returns live global cache telemetry.</p>
+    </section>
 
-        <a href="/signup.html"
-          class="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-full text-sm font-medium transition-all border border-white/10">
-          Launch Wizard
-        </a>
-      </div>
-    </nav>
+    <section class="card">
+      <h2>3. Response Headers</h2>
+      <table>
+        <thead>
+          <tr><th>Header</th><th>Meaning</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>X-AgentCache</code></td><td><code>HIT</code>, <code>COALESCED</code>, or <code>MISS</code></td></tr>
+          <tr><td><code>X-AgentCache-Age</code></td><td>Age of the cached entry in seconds</td></tr>
+          <tr><td><code>X-AgentCache-TTL</code></td><td>Applied domain-aware TTL in seconds</td></tr>
+          <tr><td><code>X-AgentCache-Latency-Ms</code></td><td>Server processing time in milliseconds</td></tr>
+          <tr><td><code>X-AgentCache-Credits-Used</code></td><td><code>1</code> on HIT/COALESCED, <code>5</code> on MISS</td></tr>
+          <tr><td><code>X-AgentCache-Credits-Remaining</code></td><td>Remaining prepaid credit balance for your API key</td></tr>
+        </tbody>
+      </table>
+    </section>
 
-    <script>
-      // Mobile Menu Toggle
-      const mobileBtn = document.getElementById('mobile-menu-btn');
-      const mobileMenu = document.getElementById('mobile-menu');
+    <section class="card">
+      <h2>4. Smart Domain TTLs &amp; URL Canonicalization</h2>
+      <p>Tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, <code>ref</code>, <code>si</code>), URL fragments, and default ports are stripped automatically, and remaining query params are sorted deterministically.</p>
+      <table>
+        <thead>
+          <tr><th>Domain Class</th><th>Examples</th><th>Default TTL</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Archival &amp; Reference</td><td><code>arxiv.org</code>, <code>*.wikipedia.org</code></td><td><code>7 days</code> (604,800s)</td></tr>
+          <tr><td>Docs &amp; Code Registries</td><td><code>docs.*</code>, <code>github.com</code>, <code>npmjs.com</code>, <code>pypi.org</code></td><td><code>24 hours</code> (86,400s)</td></tr>
+          <tr><td>Fast-Moving News &amp; Feeds</td><td><code>news.ycombinator.com</code>, <code>reddit.com</code>, <code>techcrunch.com</code></td><td><code>15 minutes</code> (900s)</td></tr>
+          <tr><td>General Public Web</td><td>All other public domains</td><td><code>1 hour</code> (3,600s)</td></tr>
+        </tbody>
+      </table>
+    </section>
 
-      if (mobileBtn && mobileMenu) {
-        mobileBtn.addEventListener('click', () => {
-          mobileMenu.classList.toggle('hidden');
-        });
-      }
-    </script>
-
-    <main class="pt-32 pb-20">
-      <div class="max-w-7xl mx-auto px-6">
-        <div class="flex flex-col md:flex-row gap-12 items-start">
-
-          <!-- Sidebar -->
-          <aside class="w-full md:w-64 shrink-0 hidden md:block border-r border-white/5 pr-8">
-            <div class="sticky top-32 space-y-8">
-              <div>
-                <h3 class="font-semibold text-white mb-3 text-sm uppercase tracking-wider">Getting Started</h3>
-                <ul class="space-y-2 text-sm text-slate-400">
-                  <li><a href="#intro" class="hover:text-cyan-400 transition block py-1">Introduction</a></li>
-                  <li><a href="#quickstart" class="hover:text-cyan-400 transition block py-1">Quick Start</a></li>
-                  <li><a href="#authentication" class="hover:text-cyan-400 transition block py-1">Authentication</a></li>
-                </ul>
-              </div>
-              <div>
-                <h3 class="font-semibold text-white mb-3 text-sm uppercase tracking-wider text-cyan-400">Caching</h3>
-                <ul class="space-y-2 text-sm text-slate-400">
-                  <li><a href="#openai" class="hover:text-cyan-400 transition block py-1">OpenAI-compatible</a></li>
-                  <li><a href="#cache-kv" class="hover:text-cyan-400 transition block py-1">Key/Value cache</a></li>
-                  <li><a href="#prefix" class="hover:text-cyan-400 transition block py-1">Prefix cache</a></li>
-                </ul>
-              </div>
-              <div>
-                <h3 class="font-semibold text-white mb-3 text-sm uppercase tracking-wider text-emerald-400">Control Plane</h3>
-                <ul class="space-y-2 text-sm text-slate-400">
-                  <li><a href="#gate" class="hover:text-cyan-400 transition block py-1">Governance gate</a></li>
-                  <li><a href="#policy" class="hover:text-cyan-400 transition block py-1">Budgets &amp; policy</a></li>
-                  <li><a href="#savings" class="hover:text-cyan-400 transition block py-1">Savings &amp; ROI</a></li>
-                  <li><a href="#reasoning" class="hover:text-cyan-400 transition block py-1">Reasoning memory</a></li>
-                </ul>
-              </div>
-              <div>
-                <h3 class="font-semibold text-white mb-3 text-sm uppercase tracking-wider text-purple-400">Agents</h3>
-                <ul class="space-y-2 text-sm text-slate-400">
-                  <li><a href="#mcp" class="hover:text-cyan-400 transition block py-1">MCP server</a></li>
-                  <li><a href="#background" class="hover:text-cyan-400 transition block py-1">Background runs (HITL)</a></li>
-                </ul>
-              </div>
-              <div>
-                <h3 class="font-semibold text-white mb-3 text-sm uppercase tracking-wider">Reference</h3>
-                <ul class="space-y-2 text-sm text-slate-400">
-                  <li><a href="#api" class="hover:text-cyan-400 transition block py-1">API Reference</a></li>
-                  <li><a href="#sdks" class="hover:text-cyan-400 transition block py-1">SDKs</a></li>
-                </ul>
-              </div>
-            </div>
-          </aside>
-
-          <!-- Main Content -->
-          <div class="flex-1 min-w-0 w-full">
-
-            <!-- Intro -->
-            <section id="intro" class="mb-16 scroll-mt-24">
-              <div class="text-xs font-mono tracking-[0.2em] uppercase text-cyan-400 mb-3">Save · Govern · Remember</div>
-              <h1 class="text-4xl font-bold mb-6 text-white">Documentation</h1>
-              <p class="text-xl text-slate-300 leading-relaxed mb-8">
-                AgentCache governs agent tool actions with policy checks, owned provider connections, approval gates,
-                and reviewable execution history. Caching and memory support repeated work; savings reports are
-                modeled from recorded events and pricing assumptions.
-              </p>
-              <div class="glass rounded-xl p-6 border border-slate-800">
-                <div class="grid md:grid-cols-2 gap-6">
-                  <div class="flex gap-3">
-                    <div class="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center shrink-0">
-                      <i data-lucide="dollar-sign" class="w-5 h-5 text-emerald-400"></i>
-                    </div>
-                    <div>
-                      <h4 class="font-medium text-white mb-1">Cache measurement</h4>
-                      <p class="text-sm text-slate-400">Review recorded cache events and modeled spend avoided using
-                        configured or default model rates. Compare estimates with your provider billing records.</p>
-                    </div>
-                  </div>
-                  <div class="flex gap-3">
-                    <div class="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center shrink-0">
-                      <i data-lucide="shield" class="w-5 h-5 text-amber-400"></i>
-                    </div>
-                    <div>
-                      <h4 class="font-medium text-white mb-1">Govern the spend</h4>
-                      <p class="text-sm text-slate-400">Ask <code>/governance/gate</code> whether a call is allowed
-                        <em>before</em> the money leaves — budget, quota, anomaly, kill-switch.</p>
-                    </div>
-                  </div>
-                  <div class="flex gap-3">
-                    <div class="w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center shrink-0">
-                      <i data-lucide="brain" class="w-5 h-5 text-cyan-400"></i>
-                    </div>
-                    <div>
-                      <h4 class="font-medium text-white mb-1">Resume reasoning</h4>
-                      <p class="text-sm text-slate-400">Durable per-agent, per-task state so the tenth run starts where
-                        the ninth left off.</p>
-                    </div>
-                  </div>
-                  <div class="flex gap-3">
-                    <div class="w-8 h-8 rounded-lg bg-purple-500/20 flex items-center justify-center shrink-0">
-                      <i data-lucide="zap" class="w-5 h-5 text-purple-400"></i>
-                    </div>
-                    <div>
-                      <h4 class="font-medium text-white mb-1">Drop-in</h4>
-                      <p class="text-sm text-slate-400">OpenAI-compatible for caching, or an MCP server your agent adds in
-                        one line.</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <!-- Quick Start -->
-            <section id="quickstart" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center">
-                  <i data-lucide="rocket" class="w-5 h-5 text-cyan-400"></i>
-                </div>
-                Quick Start
-              </h2>
-              <div class="space-y-6">
-                <p class="text-slate-300">Grab an <code>ac_live_</code> key from your <a href="/onboarding.html"
-                    class="text-cyan-400 hover:text-cyan-300">dashboard</a>, then pick a path: drop-in caching (change one
-                  URL), or add the MCP server to your agent.</p>
-                <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                  <div class="flex items-center justify-between mb-2"><span class="text-xs font-mono text-slate-500">Python
-                      · OpenAI-compatible</span></div>
-                  <pre class="text-sm font-mono text-slate-300"><code>import openai
-client = openai.OpenAI(
-    base_url="https://agentcache.ai/api/v1",
-    api_key="ac_live_..."          # your AgentCache key
-)
-resp = client.chat.completions.create(
-    model="gpt-4",
-    messages=[{"role": "user", "content": "Hello!"}],
-    extra_headers={"X-OpenAI-Key": "sk-..."}  # your provider key
-)</code></pre>
-                </div>
-              </div>
-            </section>
-
-            <!-- Authentication -->
-            <section id="authentication" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center">
-                  <i data-lucide="shield-check" class="w-5 h-5 text-emerald-400"></i>
-                </div>
-                Authentication
-              </h2>
-              <p class="text-slate-300 mb-4">Every request carries your key as a bearer token. Cache and control-plane
-                endpoints are scoped per organization and per namespace.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>Authorization: Bearer ac_live_...
-X-Cache-Namespace: my-app        # tenant/workspace scope (cache + reasoning)</code></pre>
-              </div>
-              <p class="text-sm text-slate-500 mt-3">A cache miss returns <code>200 { "hit": false }</code> — never an
-                error. Keys are issued in live mode; keep them server-side.</p>
-            </section>
-
-            <!-- OpenAI-compatible -->
-            <section id="openai" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center">
-                  <i data-lucide="repeat" class="w-5 h-5 text-cyan-400"></i>
-                </div>
-                OpenAI-compatible caching
-              </h2>
-              <p class="text-slate-300 mb-4">Point the OpenAI SDK at AgentCache. Identical prompts return instantly from
-                cache; misses pass through to your provider and are stored. Core endpoints:</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>POST /api/v1/chat/completions   # cache entry point (OpenAI-shaped)
-POST /api/v1/embeddings         # vector entry point</code></pre>
-              </div>
-            </section>
-
-            <!-- KV cache -->
-            <section id="cache-kv" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center">
-                  <i data-lucide="database" class="w-5 h-5 text-cyan-400"></i>
-                </div>
-                Key/Value cache
-              </h2>
-              <p class="text-slate-300 mb-4">Check the cache before you call a model; store the answer after. Declare the
-                model and token counts so savings are priced automatically.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code># 1 — is it cached? (a miss is 200 hit:false)
-curl "https://agentcache.ai/api/cache/get?key=$HASH" \
-  -H "Authorization: Bearer ac_live_..." \
-  -H "X-Cache-Namespace: my-app" \
-  -H "X-Model: claude-opus-5" \
-  -H "X-Input-Tokens: 10000" -H "X-Output-Tokens: 2000"
-
-# 2 — store the model's answer for next time
-curl -X POST https://agentcache.ai/api/cache/set \
-  -H "Authorization: Bearer ac_live_..." \
-  -H "X-Cache-Namespace: my-app" \
-  -d '{"key":"'$HASH'","value":{ ... }}'</code></pre>
-              </div>
-            </section>
-
-            <!-- Prefix cache -->
-            <section id="prefix" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center">
-                  <i data-lucide="git-branch" class="w-5 h-5 text-cyan-400"></i>
-                </div>
-                Prefix cache
-              </h2>
-              <p class="text-slate-300 mb-4">Agentic loops resend a large stable prefix on every step. Send the current
-                messages and AgentCache tells you how much is an unchanged prefix of the previous turn and where to place
-                a provider cache breakpoint.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>POST /api/cache/prefix
-Authorization: Bearer ac_live_...
-X-Cache-Namespace: my-app
-X-Model: claude-opus-5
-X-Prefix-Tokens: 18000
-{ "sessionId": "sess-9", "messages": [ ... ], "annotate": true }
-
-→ { "hit": true, "reusedMessages": 7, "breakpointIndex": 6 }</code></pre>
-              </div>
-            </section>
-
-            <!-- Governance gate -->
-            <section id="gate" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center">
-                  <i data-lucide="shield" class="w-5 h-5 text-amber-400"></i>
-                </div>
-                Governance gate
-              </h2>
-              <p class="text-slate-300 mb-4">Before an expensive call, ask whether it's allowed
-                under this account's budget, request quota, spend-anomaly guard and kill-switch. A well-behaved agent
-                calls this first and stops when <code>allow</code> is false. A denial is a normal governed outcome —
-                still <code>200</code>, never an error.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>POST /api/governance/gate
-Authorization: Bearer ac_live_...
-{ "model": "claude-opus-5", "inputTokens": 400000, "outputTokens": 80000 }
-
-→ {
-  "allow": false,
-  "severity": "block",
-  "estCostUsd": 4.00,
-  "reasons": ["budget exceeded: $4,850 + est would pass $5,000"],
-  "budget": { "state": "block", "remainingUsd": 150 },
-  "quota":  { "state": "ok", "remaining": 66000 },
-  "anomaly":{ "anomaly": false, "z": 0.7 }
-}</code></pre>
-              </div>
-            </section>
-
-            <!-- Policy -->
-            <section id="policy" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center">
-                  <i data-lucide="sliders" class="w-5 h-5 text-amber-400"></i>
-                </div>
-                Budgets &amp; policy
-              </h2>
-              <p class="text-slate-300 mb-4">Set the guardrails the gate enforces. Any dimension left at 0 is
-                ungoverned (fail-safe: allow). The <a href="/governance-console.html"
-                  class="text-cyan-400 hover:text-cyan-300">control-plane console</a> drives these visually.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>POST /api/governance/policy      # set budget / quota / kill-switch
-{ "budgetUsd": 5000, "quotaRequests": 250000,
-  "killSwitch": false, "blockOnAnomaly": false, "anomalySigma": 3 }
-
-GET  /api/governance/status?days=30   # posture + spend/quota + anomaly + series</code></pre>
-              </div>
-            </section>
-
-            <!-- Savings -->
-            <section id="savings" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center">
-                  <i data-lucide="receipt" class="w-5 h-5 text-emerald-400"></i>
-                </div>
-                Savings &amp; ROI
-              </h2>
-              <p class="text-slate-300 mb-4">The endpoint summarizes recorded savings events over a window, with modeled
-                ROI and breakdowns by cache layer and model. Dollar values use configured or default model rates and
-                a plan-price assumption; they are not reconciled to provider invoices. Treat them as estimates and
-                compare with your billing records.</p>
-              <p class="text-slate-400 mb-4 text-sm">Illustrative response only; actual values depend on recorded events and pricing configuration.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>GET /api/analytics/savings?days=30
-Authorization: Bearer ac_live_...
-
-→ {
-  "windowDays": 30, "hits": 184203,
-  "grossSavedUsd": 7530.42, "planCostUsd": 99, "netSavedUsd": 7431.42,
-  "savingsBasis": "recorded_savings_events",
-  "pricingBasis": "configured_or_default_model_rates_and_plan_price",
-  "invoiceReconciled": false,
-  "roi": 76,
-  "byLayer": { "prefix": 4120, "exact": 2010, "semantic": 900, "reasoning": 401 },
-  "byModel": { "claude-opus-5": 5200, "gpt-5.2": 2330 }
-}</code></pre>
-              </div>
-            </section>
-
-            <!-- Reasoning -->
-            <section id="reasoning" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center">
-                  <i data-lucide="brain" class="w-5 h-5 text-cyan-400"></i>
-                </div>
-                Reasoning memory
-              </h2>
-              <p class="text-slate-300 mb-4">Durable per-agent, per-task state that survives across runs. Call
-                <code>resume</code> at the start of a task to carry prior facts and decisions; <code>commit</code> at the
-                end to remember what this run learned. Same task hash → resumable.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>POST /api/cache/reasoning
-Authorization: Bearer ac_live_...
-X-Cache-Namespace: my-app
-
-# resume prior state
-{ "action": "resume", "agentId": "researcher", "task": {"repo":"x","goal":"triage"} }
-→ { "hit": true, "runs": 9, "carry": { "facts": [...], "decisions": [...] } }
-
-# commit what this run learned
-{ "action": "commit", "agentId": "researcher", "task": {"repo":"x","goal":"triage"},
-  "delta": { "facts": ["api rate-limited at 100rps"], "decisions": ["batch requests"] } }
-→ { "committed": true, "runs": 10 }</code></pre>
-              </div>
-            </section>
-
-            <!-- MCP -->
-            <section id="mcp" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-purple-500/20 flex items-center justify-center">
-                  <i data-lucide="plug" class="w-5 h-5 text-purple-400"></i>
-                </div>
-                MCP server (for agents)
-              </h2>
-              <p class="text-slate-300 mb-4">Add one server to your MCP config and your agent gains the control plane —
-                caching plus a pre-spend gate, savings, and cross-run memory — with no code changes.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>{
+    <section class="card">
+      <h2>5. MCP Server Setup (Claude, Cursor, Windsurf)</h2>
+      <p>Drop AgentCache into any MCP-compatible client to expose <code>agentcache_fetch_url</code>, <code>agentcache_fetch_peek</code>, and <code>agentcache_fetch_stats</code>:</p>
+      <pre>{
   "mcpServers": {
     "agentcache": {
       "command": "npx",
       "args": ["-y", "agentcache-mcp"],
-      "env": { "AGENTCACHE_API_KEY": "ac_live_..." }
+      "env": {
+        "AGENTCACHE_API_KEY": "ac_live_your_key"
+      }
     }
   }
-}</code></pre>
-              </div>
-              <p class="text-sm text-slate-400 mt-4">Tools your agent gets: <code>agentcache_get</code>,
-                <code>agentcache_gate</code>, <code>agentcache_savings</code>,
-                <code>agentcache_reasoning_resume</code>, <code>agentcache_reasoning_commit</code>.</p>
-            </section>
-
-            <!-- Background -->
-            <section id="background" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-purple-500/20 flex items-center justify-center">
-                  <i data-lucide="workflow" class="w-5 h-5 text-purple-400"></i>
-                </div>
-                Background runs (human-in-the-loop)
-              </h2>
-              <p class="text-slate-300 mb-4">Run long agents as durable jobs. Each step is gated (blocks a runaway before
-                the spend), can pause for a human for up to 7 days with zero compute burned, and records its savings.
-                Resume a paused run with the approval webhook.</p>
-              <div class="relative bg-slate-900 rounded-lg p-4 overflow-x-auto border border-white/5">
-                <pre class="text-sm font-mono text-slate-300"><code>// start a governed, durable run
-inngest.send({ name: "agent/run.start", data: {
-  runId: "run_123", agentId: "researcher", namespace: "acme",
-  organizationId: "...", approvalThresholdUsd: 5,
-  steps: [ { model: "claude-opus-5", inputTokens: 40000, outputTokens: 8000 } ]
-}})
-
-// resume a paused run
-POST /api/agent/approve   { "runId": "run_123", "decision": "approve" }</code></pre>
-              </div>
-            </section>
-
-            <!-- API Reference -->
-            <section id="api" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-slate-500/20 flex items-center justify-center">
-                  <i data-lucide="code" class="w-5 h-5 text-slate-300"></i>
-                </div>
-                API Reference
-              </h2>
-              <div class="glass rounded-xl p-6 border border-slate-800">
-                <div class="space-y-2 font-mono text-sm text-slate-300">
-                  <div><span class="text-cyan-400">POST</span> /api/v1/chat/completions <span class="text-slate-500">— OpenAI-compatible cache entry</span></div>
-                  <div><span class="text-cyan-400">GET</span>&nbsp; /api/cache/get <span class="text-slate-500">— key/value read (200 hit:false on miss)</span></div>
-                  <div><span class="text-cyan-400">POST</span> /api/cache/set <span class="text-slate-500">— store a value</span></div>
-                  <div><span class="text-cyan-400">POST</span> /api/cache/prefix <span class="text-slate-500">— prefix reuse + breakpoint</span></div>
-                  <div><span class="text-cyan-400">POST</span> /api/cache/reasoning <span class="text-slate-500">— resume / commit cross-run state</span></div>
-                  <div><span class="text-amber-400">POST</span> /api/governance/gate <span class="text-slate-500">— allow/deny before spend</span></div>
-                  <div><span class="text-amber-400">GET·POST</span> /api/governance/policy <span class="text-slate-500">— budgets, quota, kill-switch</span></div>
-                  <div><span class="text-amber-400">GET</span>&nbsp; /api/governance/status <span class="text-slate-500">— posture + usage + anomaly</span></div>
-                  <div><span class="text-emerald-400">GET</span>&nbsp; /api/analytics/savings <span class="text-slate-500">— net $ saved + ROI</span></div>
-                  <div><span class="text-purple-400">POST</span> /api/agent/approve <span class="text-slate-500">— resume a paused background run</span></div>
-                </div>
-              </div>
-            </section>
-
-            <!-- SDKs -->
-            <section id="sdks" class="mb-16 scroll-mt-24">
-              <h2 class="text-2xl font-bold mb-6 text-white flex items-center gap-3">
-                <div class="w-8 h-8 rounded-lg bg-slate-500/20 flex items-center justify-center">
-                  <i data-lucide="package" class="w-5 h-5 text-slate-300"></i>
-                </div>
-                SDKs
-              </h2>
-              <div class="grid md:grid-cols-3 gap-4">
-                <div class="glass rounded-xl p-5 border border-slate-800">
-                  <h3 class="text-white font-bold mb-1">agentcache-mcp</h3>
-                  <p class="text-sm text-slate-400 mb-2">Agent-facing MCP server.</p>
-                  <code class="text-xs text-cyan-400">npx -y agentcache-mcp</code>
-                </div>
-                <div class="glass rounded-xl p-5 border border-slate-800">
-                  <h3 class="text-white font-bold mb-1">agentcache-node</h3>
-                  <p class="text-sm text-slate-400 mb-2">Node cache + savings wrapper.</p>
-                  <code class="text-xs text-cyan-400">npm i agentcache-node</code>
-                </div>
-                <div class="glass rounded-xl p-5 border border-slate-800">
-                  <h3 class="text-white font-bold mb-1">agentcache-python</h3>
-                  <p class="text-sm text-slate-400 mb-2">Python client.</p>
-                  <code class="text-xs text-cyan-400">pip install agentcache</code>
-                </div>
-              </div>
-            </section>
-
-          </div>
-        </div>
-      </div>
-    </main>
-
-    <!-- Footer -->
-    <footer class="border-t border-slate-800 bg-slate-950/50 py-12">
-      <div class="mx-auto max-w-7xl px-6">
-        <div class="grid md:grid-cols-4 gap-8 mb-8">
-          <div>
-            <div class="flex items-center gap-2 mb-4">
-              <div class="w-6 h-6 bg-cyan-500 rounded-sm rotate-45"></div>
-              <span class="text-sm font-semibold text-white">AgentCache.ai</span>
-            </div>
-            <p class="text-sm text-slate-500">The Global Edge Cache for LLMs</p>
-          </div>
-
-          <div>
-            <h4 class="font-semibold mb-3 text-sm text-white">Product</h4>
-            <ul class="space-y-2 text-sm text-slate-500">
-              <li><a href="/#use-cases" class="hover:text-white transition">Features</a></li>
-              <li><a href="/pricing.html" class="hover:text-white transition">Pricing</a></li>
-              <li><a href="/docs.html" class="hover:text-white transition">Documentation</a></li>
-            </ul>
-          </div>
-
-          <div>
-            <h4 class="font-semibold mb-3 text-sm text-white">Company</h4>
-            <ul class="space-y-2 text-sm text-slate-500">
-              <li><a href="/blog.html" class="hover:text-white transition">Blog</a></li>
-              <li><a href="/contact.html" class="hover:text-white transition">Contact</a></li>
-              <li><a href="https://github.com/xinetex/agentcache.ai" class="hover:text-white transition">GitHub</a></li>
-            </ul>
-          </div>
-
-          <div>
-            <h4 class="font-semibold mb-3 text-sm text-white">Contact</h4>
-            <ul class="space-y-2 text-sm text-slate-500">
-              <li><a href="mailto:hello@agentcache.ai" class="hover:text-white transition">hello@agentcache.ai</a></li>
-              <li><a href="/contact.html" class="hover:text-white transition">Enterprise Sales</a></li>
-            </ul>
-          </div>
-        </div>
-
-        <div
-          class="flex flex-col md:flex-row justify-between items-center gap-4 pt-8 border-t border-slate-800 text-sm text-slate-600">
-          <div>© 2025 Drgnflai, Inc.</div>
-          <div class="flex gap-6">
-            <a href="/privacy.html" class="hover:text-white transition">Privacy</a>
-            <a href="/terms.html" class="hover:text-white transition">Terms</a>
-          </div>
-        </div>
-      </div>
-    </footer>
-
-  </div><!-- /content-wrapper -->
-
-  <!-- Firefly Animation -->
-  <script src="/assets/fireflies.js"></script>
-
-  <script>
-    if (window.lucide) lucide.createIcons();
-  </script>
+}</pre>
+    </section>
+  </main>
 </body>
-
 </html>
