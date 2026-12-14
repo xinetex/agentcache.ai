@@ -34,6 +34,7 @@ import { CognitiveTools } from './tools/cognitive.js';
 import { MemoryTools } from './tools/memory.js';
 import { LidarTools } from './tools/lidar.js';
 import { ControlPlaneTools } from './tools/controlplane.js';
+import { FetchTools } from './tools/fetch.js';
 import { getAgentCacheApiKey } from './config.js';
 
 const SENSITIVE_ENV_KEYS = [
@@ -96,6 +97,7 @@ registry.registerModule(CognitiveTools);
 registry.registerModule(MemoryTools);
 registry.registerModule(LidarTools);
 registry.registerModule(ControlPlaneTools);
+registry.registerModule(FetchTools);
 
 // Initialize security components
 const rateLimiter = new RateLimiter();

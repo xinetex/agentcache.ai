@@ -1,0 +1,449 @@
+/**
+ * @license
+ * Copyright (c) 2026 AgentCache.ai. All rights reserved.
+ *
+ * PROPRIETARY AND CONFIDENTIAL:
+ * This software and its documentation are the property of AgentCache.ai.
+ * Unauthorized copying, distribution, or modification of this file,
+ * via any medium, is strictly prohibited.
+ */
+
+import { createHash } from 'crypto';
+import { Hono } from 'hono';
+import Stripe from 'stripe';
+import { authenticateApiKey } from '../middleware/auth.js';
+import { redis } from '../lib/redis.js';
+import {
+  sharedFetchCacheService,
+  HIT_CREDIT_COST,
+  MISS_CREDIT_COST,
+  DEFAULT_FREE_CREDITS,
+  type SharedFetchOptions,
+} from '../services/SharedFetchCacheService.js';
+
+type Variables = {
+  apiKey?: string;
+  tier?: string;
+};
+
+export const CREDIT_PACKS = [
+  { id: 'starter_10', name: 'Starter Pack', priceUsd: 10, credits: 10_000, hitCalls: 10_000, missCalls: 2_000 },
+  { id: 'builder_50', name: 'Builder Pack', priceUsd: 50, credits: 60_000, hitCalls: 60_000, missCalls: 12_000 },
+  { id: 'fleet_250', name: 'Agent Fleet Pack', priceUsd: 250, credits: 350_000, hitCalls: 350_000, missCalls: 70_000 },
+];
+
+const DEMO_RATE_LIMIT_MAX = 25;
+const DEMO_RATE_LIMIT_WINDOW_SECONDS = 600; // 10 minutes
+const DEMO_MAX_CHARS = 4_000;
+
+const fetchRouter = new Hono<{ Variables: Variables }>();
+
+function hashKey(apiKey: string): string {
+  return createHash('sha256').update(apiKey).digest('hex');
+}
+
+function getStripeClient(): Stripe | null {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) return null;
+  return new Stripe(key, { apiVersion: '2025-02-24.acacia' });
+}
+
+async function handleSharedFetch(c: any, options: SharedFetchOptions) {
+  const authError = await authenticateApiKey(c);
+  if (authError) return authError;
+
+  const apiKey = c.get('apiKey') || '';
+  const keyHash = hashKey(apiKey);
+
+  // Pre-check credit balance before hitting upstream on a miss
+  let expectedCost = MISS_CREDIT_COST;
+  try {
+    const peek = options.maxAgeSeconds === 0 ? { warm: false } : await sharedFetchCacheService.peek(options.url);
+    expectedCost = peek.warm ? HIT_CREDIT_COST : MISS_CREDIT_COST;
+  } catch (err: any) {
+    return c.json({ error: err.message || 'Invalid URL' }, 400);
+  }
+
+  const currentBalance = await sharedFetchCacheService.getCreditBalance(keyHash);
+  if (currentBalance < expectedCost) {
+    return c.json(
+      {
+        error: 'Insufficient fetch credits',
+        code: 'insufficient_credits',
+        creditsBalance: currentBalance,
+        creditsRequired: expectedCost,
+        pricing: {
+          hitCredits: HIT_CREDIT_COST,
+          missCredits: MISS_CREDIT_COST,
+          packs: CREDIT_PACKS,
+        },
+        topUpUrl: 'https://agentcache.ai/#pricing',
+      },
+      402
+    );
+  }
+
+  try {
+    const result = await sharedFetchCacheService.fetchCached(options);
+    const charge = await sharedFetchCacheService.deductCredits(keyHash, result.creditsCost);
+
+    c.header('X-AgentCache', result.cacheStatus);
+    c.header('X-AgentCache-Age', String(result.ageSeconds));
+    c.header('X-AgentCache-TTL', String(result.ttlSeconds));
+    c.header('X-AgentCache-Latency-Ms', String(result.latencyMs));
+    c.header('X-AgentCache-Credits-Used', String(result.creditsCost));
+    c.header('X-AgentCache-Credits-Remaining', String(charge.balance));
+
+    return c.json({
+      success: true,
+      cache: {
+        status: result.cacheStatus,
+        hit: result.hit,
+        coalesced: result.coalesced,
+        ageSeconds: result.ageSeconds,
+        ttlSeconds: result.ttlSeconds,
+        latencyMs: result.latencyMs,
+      },
+      billing: {
+        creditsUsed: result.creditsCost,
+        creditsRemaining: charge.balance,
+        estimatedSavingsUsd: result.estimatedSavingsUsd,
+        estimatedLatencySavedMs: result.estimatedLatencySavedMs,
+      },
+      document: result.document,
+    });
+  } catch (err: any) {
+    const message = err instanceof Error ? err.message : String(err);
+    const isClientError =
+      message.includes('Invalid URL') ||
+      message.includes('Unsupported protocol') ||
+      message.includes('Blocked host');
+    return c.json({ error: message }, isClientError ? 400 : 502);
+  }
+}
+
+const handlePostFetch = async (c: any) => {
+  let body: any;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON request body' }, 400);
+  }
+
+  if (!body?.url || typeof body.url !== 'string') {
+    return c.json({ error: 'Missing required "url" string field' }, 400);
+  }
+
+  return handleSharedFetch(c, {
+    url: body.url,
+    maxAgeSeconds: typeof body.maxAgeSeconds === 'number' ? body.maxAgeSeconds : undefined,
+    ttlSeconds: typeof body.ttlSeconds === 'number' ? body.ttlSeconds : undefined,
+    maxChars: typeof body.maxChars === 'number' ? body.maxChars : undefined,
+    timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined,
+  });
+};
+
+const handleGetFetch = async (c: any) => {
+  const url = c.req.query('url');
+  if (!url) {
+    return c.json(
+      {
+        service: 'AgentCache Shared Fetch',
+        usage: 'POST /api/v1/fetch { "url": "https://docs.example.com" } or GET /api/v1/fetch?url=...',
+        pricing: {
+          freeStarterCredits: DEFAULT_FREE_CREDITS,
+          hitCredits: HIT_CREDIT_COST,
+          missCredits: MISS_CREDIT_COST,
+          packs: CREDIT_PACKS,
+        },
+      },
+      200
+    );
+  }
+
+  const maxAgeParam = c.req.query('maxAgeSeconds');
+  const maxCharsParam = c.req.query('maxChars');
+  const ttlParam = c.req.query('ttlSeconds');
+
+  return handleSharedFetch(c, {
+    url,
+    maxAgeSeconds: maxAgeParam !== undefined ? Number(maxAgeParam) : undefined,
+    maxChars: maxCharsParam !== undefined ? Number(maxCharsParam) : undefined,
+    ttlSeconds: ttlParam !== undefined ? Number(ttlParam) : undefined,
+  });
+};
+
+/**
+ * POST /api/v1/fetch (and /api/fetch)
+ * Shared cross-tenant web/docs cache returning clean LLM-ready Markdown.
+ */
+fetchRouter.post('/', handlePostFetch);
+fetchRouter.post('/fetch', handlePostFetch);
+
+/**
+ * GET /api/v1/fetch?url=https://...
+ * Convenience GET endpoint for single-line agent tool calls.
+ */
+fetchRouter.get('/', handleGetFetch);
+fetchRouter.get('/fetch', handleGetFetch);
+
+/**
+ * POST /api/v1/fetch/demo
+ * Public, IP-rate-limited Try-It endpoint for the AgentCache homepage.
+ * Uses the real global cache so visitors experience live MISS -> <40ms HIT.
+ */
+fetchRouter.post('/demo', async (c) => {
+  let body: any;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON request body' }, 400);
+  }
+
+  if (!body?.url || typeof body.url !== 'string') {
+    return c.json({ error: 'Missing required "url" string field' }, 400);
+  }
+
+  const ip = (c.req.header('x-forwarded-for') || '127.0.0.1').split(',')[0].trim();
+  const rateKey = `webcache:demo_rl:${createHash('sha256').update(ip).digest('hex').slice(0, 16)}`;
+  const count = await redis.incr(rateKey);
+  if (count === 1) {
+    await redis.expire(rateKey, DEMO_RATE_LIMIT_WINDOW_SECONDS);
+  }
+  if (count > DEMO_RATE_LIMIT_MAX) {
+    return c.json(
+      {
+        error: 'Demo rate limit reached. Get an instant free API key with 500 credits.',
+        code: 'demo_rate_limited',
+      },
+      429
+    );
+  }
+
+  try {
+    const result = await sharedFetchCacheService.fetchCached({
+      url: body.url,
+      maxChars: DEMO_MAX_CHARS,
+      maxAgeSeconds: body.forceRefresh === true ? 0 : undefined,
+    });
+
+    c.header('X-AgentCache', result.cacheStatus);
+    c.header('X-AgentCache-Latency-Ms', String(result.latencyMs));
+
+    return c.json({
+      success: true,
+      demo: true,
+      cache: {
+        status: result.cacheStatus,
+        hit: result.hit,
+        coalesced: result.coalesced,
+        ageSeconds: result.ageSeconds,
+        ttlSeconds: result.ttlSeconds,
+        latencyMs: result.latencyMs,
+      },
+      billing: {
+        creditsCost: result.creditsCost,
+        estimatedSavingsUsd: result.estimatedSavingsUsd,
+        estimatedLatencySavedMs: result.estimatedLatencySavedMs,
+      },
+      document: result.document,
+    });
+  } catch (err: any) {
+    const message = err instanceof Error ? err.message : String(err);
+    const isClientError =
+      message.includes('Invalid URL') ||
+      message.includes('Unsupported protocol') ||
+      message.includes('Blocked host');
+    return c.json({ error: message }, isClientError ? 400 : 502);
+  }
+});
+
+/**
+ * POST /api/v1/fetch/checkout
+ * Creates a Stripe Checkout session for a prepaid fetch credit pack.
+ */
+fetchRouter.post('/checkout', async (c) => {
+  let body: any;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON request body' }, 400);
+  }
+
+  const pack = CREDIT_PACKS.find((p) => p.id === body?.packId);
+  if (!pack) {
+    return c.json(
+      {
+        error: 'Invalid packId',
+        availablePacks: CREDIT_PACKS.map((p) => p.id),
+      },
+      400
+    );
+  }
+
+  const stripe = getStripeClient();
+  if (!stripe) {
+    return c.json(
+      {
+        error: 'Stripe checkout is not configured in this environment.',
+        code: 'stripe_unconfigured',
+        pack,
+      },
+      503
+    );
+  }
+
+  const rawApiKey =
+    c.req.header('X-API-Key') ||
+    c.req.header('Authorization')?.replace('Bearer ', '') ||
+    (typeof body?.apiKey === 'string' ? body.apiKey : '');
+  const keyHash = rawApiKey.startsWith('ac_') ? hashKey(rawApiKey) : '';
+  const appUrl = process.env.APP_URL || 'https://agentcache.ai';
+
+  try {
+    const session = await stripe.checkout.sessions.create({
+      payment_method_types: ['card'],
+      mode: 'payment',
+      line_items: [
+        {
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: `AgentCache ${pack.name}`,
+              description: `${pack.credits.toLocaleString()} prepaid fetch credits (1 credit/HIT, 5 credits/MISS — never expire)`,
+            },
+            unit_amount: pack.priceUsd * 100,
+          },
+          quantity: 1,
+        },
+      ],
+      success_url: `${appUrl}/?checkout=success&pack=${pack.id}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${appUrl}/#pricing`,
+      metadata: {
+        type: 'fetch_credit_pack',
+        packId: pack.id,
+        credits: String(pack.credits),
+        keyHash,
+      },
+    });
+
+    return c.json({
+      success: true,
+      checkoutUrl: session.url,
+      sessionId: session.id,
+      pack,
+    });
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to create Stripe checkout session' }, 502);
+  }
+});
+
+/**
+ * POST /api/v1/fetch/webhook
+ * Stripe webhook fulfillment for prepaid fetch credit packs.
+ */
+fetchRouter.post('/webhook', async (c) => {
+  const stripe = getStripeClient();
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!stripe || !webhookSecret) {
+    return c.json({ error: 'Stripe webhook not configured' }, 503);
+  }
+
+  const sig = c.req.header('stripe-signature');
+  if (!sig) {
+    return c.json({ error: 'Missing stripe-signature header' }, 400);
+  }
+
+  let event: Stripe.Event;
+  try {
+    const rawBody = await c.req.text();
+    event = stripe.webhooks.constructEvent(rawBody, sig, webhookSecret);
+  } catch (err: any) {
+    return c.json({ error: `Webhook signature verification failed: ${err?.message || 'invalid'}` }, 400);
+  }
+
+  if (event.type === 'checkout.session.completed') {
+    const session = event.data.object as Stripe.Checkout.Session;
+    if (session.metadata?.type === 'fetch_credit_pack') {
+      const fulfilledKey = `fetch_checkout:fulfilled:${session.id}`;
+      const already = await redis.exists(fulfilledKey);
+      if (!already) {
+        const credits = Number.parseInt(session.metadata.credits || '0', 10) || 0;
+        const keyHash = session.metadata.keyHash || '';
+        if (keyHash && credits > 0) {
+          await sharedFetchCacheService.grantCredits(keyHash, credits);
+        }
+        await redis.setex(fulfilledKey, 60 * 60 * 24 * 30, '1');
+      }
+    }
+  }
+
+  return c.json({ received: true });
+});
+
+/**
+ * GET /api/v1/fetch/peek?url=...
+ * Free (0-credit) check to see if a URL is already warm in the global cache.
+ */
+fetchRouter.get('/peek', async (c) => {
+  const authError = await authenticateApiKey(c);
+  if (authError) return authError;
+
+  const url = c.req.query('url');
+  if (!url) {
+    return c.json({ error: 'Missing required "url" query parameter' }, 400);
+  }
+
+  try {
+    const result = await sharedFetchCacheService.peek(url);
+    return c.json({
+      success: true,
+      ...result,
+      estimatedCredits: result.warm ? HIT_CREDIT_COST : MISS_CREDIT_COST,
+    });
+  } catch (err: any) {
+    return c.json({ error: err.message || 'Invalid URL' }, 400);
+  }
+});
+
+/**
+ * GET /api/v1/fetch/credits
+ * Returns the authenticated API key's remaining fetch credit balance.
+ */
+fetchRouter.get('/credits', async (c) => {
+  const authError = await authenticateApiKey(c);
+  if (authError) return authError;
+
+  const apiKey = c.get('apiKey') || '';
+  const balance = await sharedFetchCacheService.getCreditBalance(hashKey(apiKey));
+
+  return c.json({
+    success: true,
+    creditsRemaining: balance,
+    pricing: {
+      hitCredits: HIT_CREDIT_COST,
+      missCredits: MISS_CREDIT_COST,
+      packs: CREDIT_PACKS,
+    },
+  });
+});
+
+/**
+ * GET /api/v1/fetch/stats
+ * Public live flywheel telemetry for the AgentCache homepage and dashboards.
+ */
+fetchRouter.get('/stats', async (c) => {
+  const stats = await sharedFetchCacheService.getGlobalStats();
+  return c.json({
+    success: true,
+    stats,
+    pricing: {
+      freeStarterCredits: DEFAULT_FREE_CREDITS,
+      hitCredits: HIT_CREDIT_COST,
+      missCredits: MISS_CREDIT_COST,
+      packs: CREDIT_PACKS,
+    },
+  });
+});
+
+export default fetchRouter;

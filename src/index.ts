@@ -536,6 +536,9 @@ app.all('/api/memory/:path{.+}?', lazy(() => import('./api/memory.js')));
 app.all('/api/cognitive/:path{.+}?', lazy(() => import('./api/cognitive.js')));
 app.all('/api/security/:path{.+}?', lazy(() => import('./api/security.js')));
 app.all('/api/cache/:path{.+}?', lazy(() => import('./api/cache.js')));
+app.all('/api/v1/fetch', lazy(() => import('./api/fetch.js')));
+app.all('/api/v1/fetch/:path{.+}?', lazy(() => import('./api/fetch.js')));
+app.all('/api/fetch/:path{.+}?', lazy(() => import('./api/fetch.js')));
 
 // Direct handlers for the two routes that have been timing out on lazy-loaded serverless invocations.
 app.get('/api/observability/stats', async (c) => {
@@ -1760,6 +1763,10 @@ app.get('/api', (c) => {
       '/api/cache/check': 'Check if response is cached',
       '/api/cache/get': 'Get cached response',
       '/api/cache/set': 'Store response in cache',
+      '/api/v1/fetch': 'Shared cross-tenant web/docs Markdown cache (1 credit HIT, 5 credits MISS)',
+      '/api/v1/fetch/peek': 'Free check if a URL is warm in the global cache',
+      '/api/v1/fetch/stats': 'Public live global shared-cache flywheel metrics',
+      '/api/v1/fetch/credits': 'Check remaining fetch credits',
       '/api/cache/invalidate': 'Invalidate caches (Anti-Cache)',
       '/api/listeners/register': 'Register URL monitoring (Anti-Cache)',
       '/api/overflow': 'Elastic overflow for partners',

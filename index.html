@@ -1,908 +1,1237 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AgentCache | Governed Execution for AI Agents</title>
-    <meta name="description"
-        content="Govern agent tool actions with policy checks, owned provider connections, approval gates, and reviewable execution history. Caching and memory support repeat work." />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentCache — The Shared Web Cache for AI Agents</title>
+  <meta name="description" content="Stop paying your agents to scrape the same internet twice. Clean LLM-ready Markdown in <40ms from the global shared cache via REST API and MCP." />
 
-    <!-- Agent discovery alternates -->
-    <link rel="alternate" type="application/json" href="/.well-known/agents.json">
-    <link rel="alternate" type="text/markdown" href="/skill.md">
-    <link rel="alternate" type="application/json" href="/playbooks/index.json">
+  <!-- Agent discovery alternates -->
+  <link rel="alternate" type="application/json" href="/.well-known/agents.json" />
+  <link rel="alternate" type="text/markdown" href="/skill.md" />
 
-    <!-- Structured metadata for agent/bot parsers -->
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "AgentCache",
-      "applicationCategory": "AIInfrastructure",
-      "operatingSystem": "Any",
-      "url": "https://agentcache.ai/",
-      "description": "Govern agent tool actions with policy checks, owned provider connections, approval gates, and reviewable execution history. Caching and memory support repeat work.",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD",
-        "category": "Free tier available"
-      },
-      "softwareHelp": {
-        "@type": "TechArticle",
-        "name": "Agent Onboarding",
-        "url": "https://agentcache.ai/skill.md"
-      },
-      "featureList": [
-        "governed-tool-execution",
-        "policy-evaluation",
-        "approval-gates",
-        "execution-history",
-        "semantic-cache",
-        "tool-cache",
-        "session-memory",
-        "security-guardrails",
-        "agent-discovery"
-      ],
-      "additionalProperty": [
-        {"@type": "PropertyValue", "name": "manifest", "value": "https://agentcache.ai/.well-known/agents.json"},
-        {"@type": "PropertyValue", "name": "mcp", "value": "https://agentcache.ai/mcp/manifest"},
-        {"@type": "PropertyValue", "name": "register", "value": "https://agentcache.ai/api/hub/agents/register"},
-        {"@type": "PropertyValue", "name": "heartbeat", "value": "https://agentcache.ai/api/hub/heartbeat"},
-        {"@type": "PropertyValue", "name": "catalog", "value": "https://agentcache.ai/api/catalog"}
-      ]
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #0f1014;
+      --surface-2: #14151a;
+      --border: #23242c;
+      --border-strong: #323440;
+      --text: #fafafa;
+      --text-muted: #a1a1aa;
+      --text-dim: #71717a;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.12);
+      --emerald-border: rgba(16, 185, 129, 0.42);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.12);
+      --amber-border: rgba(245, 158, 11, 0.4);
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     }
-    </script>
 
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;900&family=JetBrains+Mono:wght@400;600&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="/assets/premium.css">
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace']
-                    },
-                    colors: {
-                        brand: {
-                            50: '#f0f9ff',
-                            500: '#0ea5e9',
-                            900: '#0c4a6e',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-    <style>
-        /* Specific Bento Styles */
-        body {
-            background-color: #e2e8f0;
-            /* Light/silver bg like Drgnflai */
-            overflow-x: hidden;
-            color: #0f172a;
-        }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--text); font-family: var(--sans); }
+    body {
+      background:
+        radial-gradient(900px 420px at 18% -10%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(700px 360px at 85% 0%, rgba(16, 185, 129, 0.05), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
 
-        .dark-mode {
-            background-color: #0f172a;
-            color: #f8fafc;
-        }
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+    code, pre, .mono { font-family: var(--mono); }
 
-        .card-bg {
-            background: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(20px);
-        }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
 
-        .dark-mode .card-bg {
-            background: rgba(15, 23, 42, 0.8);
-        }
+    /* Top Telemetry Bar */
+    .telemetry-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(9, 9, 11, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .telemetry-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 48px;
+      padding: 8px 0;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid var(--emerald-border);
+      background: var(--emerald-soft);
+      display: grid;
+      place-items: center;
+      color: var(--emerald);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--emerald);
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--emerald-border);
+      background: var(--emerald-soft);
+    }
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .telemetry-metrics {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+    }
+    .telemetry-metric {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .telemetry-metric strong { color: var(--text); font-weight: 600; }
+    .telemetry-metric .em { color: var(--emerald); }
+    .sparkline { width: 42px; height: 14px; display: block; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .nav-links a:hover { color: var(--text); }
 
-        .bento-grid {
-            display: grid;
-            grid-template-columns: repeat(12, 1fr);
-            grid-template-rows: repeat(12, 1fr);
-            /* Fixed rows for dashboard feel */
-            gap: 1.5rem;
-            height: 100vh;
-            padding: 2rem;
-            max-width: 1600px;
-            margin: 0 auto;
-        }
+    /* Hero 2-Column */
+    .hero {
+      padding: 44px 0 28px;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.15fr);
+      gap: 28px;
+      align-items: start;
+    }
+    .eyebrow {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--emerald);
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-size: clamp(36px, 4.7vw, 54px);
+      line-height: 1.04;
+      letter-spacing: -0.035em;
+      font-weight: 800;
+      margin-bottom: 18px;
+    }
+    h1 .accent { color: var(--emerald); }
+    .hero-sub {
+      font-size: 16px;
+      color: var(--text-muted);
+      max-width: 500px;
+      margin-bottom: 24px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 44px;
+      padding: 0 18px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: var(--emerald);
+      color: #03150e;
+    }
+    .btn-primary:hover { background: #14cf91; }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover { border-color: var(--text-dim); background: var(--surface-2); }
+    .trust-note {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .trust-note .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); }
 
-        @media (max-width: 768px) {
-            body {
-                overflow-y: auto;
-            }
+    .hero-kpi-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 26px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+    }
+    .hero-kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .hero-kpi .label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+      text-transform: uppercase;
+    }
+    .hero-kpi .value {
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 700;
+      margin-top: 4px;
+      color: var(--emerald);
+    }
 
-            .bento-grid {
-                display: flex;
-                flex-direction: column;
-                height: auto;
-                overflow-y: auto;
-            }
-        }
+    /* Interactive Try-It Console */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .tryit-body { padding: 16px; }
+    .url-form {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .url-input {
+      flex: 1;
+      min-width: 0;
+      height: 42px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: #09090b;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      outline: none;
+    }
+    .url-input:focus { border-color: var(--emerald); }
+    .preset-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .preset-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .preset-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-muted);
+    }
+    .preset-pill:hover, .preset-pill.active {
+      border-color: var(--emerald-border);
+      color: var(--text);
+      background: var(--emerald-soft);
+    }
 
-        /* Mission Tile (Top Left) */
-        .tile-mission {
-            grid-column: span 8;
-            grid-row: span 8;
-            background-color: #020617;
-            /* Dark navy */
-            color: white;
-            position: relative;
-            overflow: hidden;
-            border-radius: 1.5rem;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            text-align: center;
-            padding: 2rem;
-        }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .status-card {
+      border-radius: 8px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      background: #0b0c0f;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .status-card.miss.active {
+      border-color: var(--amber-border);
+      background: var(--amber-soft);
+    }
+    .status-card.hit.active {
+      border-color: var(--emerald-border);
+      background: var(--emerald-soft);
+    }
+    .status-card .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11px;
+      margin-bottom: 6px;
+    }
+    .badge-miss { color: var(--amber); font-weight: 700; }
+    .badge-hit { color: var(--emerald); font-weight: 700; }
+    .status-card .ms {
+      font-family: var(--mono);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .status-card .sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
 
-        /* Side Tiles (Top Right) */
-        .tile-side {
-            grid-column: span 4;
-            grid-row: span 4;
-            border-radius: 1.5rem;
-            position: relative;
-            overflow: hidden;
-            cursor: pointer;
-            /* transition: transform 0.2s; Handled by anime.js now */
-        }
+    .demo-nudge {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--emerald-border);
+      background: var(--emerald-soft);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--emerald);
+    }
+    .demo-nudge.visible { display: flex; }
 
-        /* .tile-side:hover {
-            transform: scale(1.02);
-            z-index: 10;
-        } */
+    .md-preview {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #08080a;
+      overflow: hidden;
+    }
+    .md-preview-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .md-preview pre {
+      padding: 12px;
+      max-height: 170px;
+      overflow-y: auto;
+      font-size: 12px;
+      line-height: 1.55;
+      color: #d4d4d8;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .copy-mini {
+      background: transparent;
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+      border-radius: 5px;
+      padding: 2px 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .copy-mini:hover { color: var(--text); border-color: var(--text-dim); }
 
-        /* Bottom Section (Incubator/Status) */
-        .tile-bottom {
-            grid-column: span 12;
-            grid-row: span 4;
-            display: flex;
-            align-items: center;
-            gap: 2rem;
-        }
+    /* Code + Request Flow Strip */
+    .section { padding: 24px 0; }
+    .section-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .section-kicker {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--emerald);
+    }
+    h2 {
+      font-size: 22px;
+      letter-spacing: -0.025em;
+      font-weight: 700;
+    }
 
-        .cycling-text {
-            font-size: 5rem;
-            font-weight: 900;
-            line-height: 0.9;
-            text-transform: uppercase;
-            letter-spacing: -0.05em;
-            /* transition: opacity 0.5s; Handled by anime.js */
-        }
+    .code-flow-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+      gap: 0;
+    }
+    .code-pane { border-right: 1px solid var(--border); }
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding: 0 12px;
+    }
+    .tabs { display: flex; gap: 4px; }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 12px 12px 10px;
+    }
+    .tab-btn.active { color: var(--text); border-bottom-color: var(--emerald); }
+    .code-block {
+      padding: 16px;
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: #e4e4e7;
+      overflow-x: auto;
+      min-height: 180px;
+    }
+    .trace-pane {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+      background: #0c0d10;
+    }
+    .trace-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .trace-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+    .trace-dot.em { background: var(--emerald); box-shadow: 0 0 8px rgba(16, 185, 129, 0.6); }
+    .trace-dot.am { background: var(--amber); }
+    .trace-step span { color: var(--text-muted); display: block; font-size: 11px; margin-top: 2px; }
 
-        .slide-panel {
-            position: fixed;
-            bottom: -100%;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(20px);
-            z-index: 100;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
+    /* Closed-Loop Flywheel */
+    .flywheel-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .flywheel-grid {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto 1fr;
+      gap: 12px;
+      align-items: stretch;
+    }
+    .fw-card {
+      background: #0b0c0f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .fw-card.miss-card { border-color: var(--amber-border); }
+    .fw-card.hit-card { border-color: var(--emerald-border); }
+    .fw-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .fw-num {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .fw-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+    }
+    .fw-tag.am { border-color: var(--amber-border); color: var(--amber); background: var(--amber-soft); }
+    .fw-tag.em { border-color: var(--emerald-border); color: var(--emerald); background: var(--emerald-soft); }
+    .fw-card p { font-size: 13px; color: var(--text-muted); }
+    .fw-arrow {
+      display: grid;
+      place-items: center;
+      color: var(--text-dim);
+      font-family: var(--mono);
+      font-size: 18px;
+    }
+    .fw-return {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .fw-return svg { width: 100%; max-width: 780px; height: 26px; }
+    .fw-return-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
 
-        .dark-mode .slide-panel {
-            background: rgba(15, 23, 42, 0.95);
-        }
-    </style>
+    /* Pricing */
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    .price-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .price-card.featured {
+      border-color: var(--emerald-border);
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.08), var(--surface) 45%);
+    }
+    .price-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .price-name { font-size: 15px; font-weight: 600; }
+    .price-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--emerald);
+      color: #03150e;
+    }
+    .price-amount {
+      font-family: var(--mono);
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+    .price-credits {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--emerald);
+      margin-top: 4px;
+    }
+    .price-desc {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 8px;
+    }
+    .unit-strip {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0c0d10;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .unit-strip strong { color: var(--text); }
+    .checkout-toast {
+      display: none;
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--amber-border);
+      background: var(--amber-soft);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--amber);
+    }
+    .checkout-toast.visible { display: block; }
+
+    /* Tech Proof Strip */
+    .proof-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    .proof-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .proof-card h3 {
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--emerald);
+      margin-bottom: 6px;
+    }
+    .proof-card p {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    footer {
+      margin-top: 28px;
+      border-top: 1px solid var(--border);
+      padding: 20px 0 36px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .footer-links { display: flex; gap: 16px; flex-wrap: wrap; }
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 960px) {
+      .hero-grid, .code-flow-grid { grid-template-columns: 1fr; }
+      .code-pane { border-right: none; border-bottom: 1px solid var(--border); }
+      .flywheel-grid { grid-template-columns: 1fr; }
+      .fw-arrow { transform: rotate(90deg); }
+      .pricing-grid, .proof-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 580px) {
+      .compare-grid, .pricing-grid, .proof-grid, .hero-kpi-row { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
+<body>
+  <!-- 1. Top Live Telemetry Bar -->
+  <header class="telemetry-bar">
+    <div class="container telemetry-inner">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a href="/" class="brand">
+          <span class="brand-mark">AC</span>
+          <span>AgentCache</span>
+        </a>
+        <span class="live-pill"><span class="pulse-dot"></span>GLOBAL CACHE LIVE</span>
+      </div>
 
-<body class="selection:bg-cyan-500 selection:text-white transition-colors duration-500">
+      <div class="telemetry-metrics" id="telemetry-metrics">
+        <span class="telemetry-metric"><strong id="stat-urls">0</strong> URLs warm</span>
+        <span class="telemetry-metric">
+          <strong class="em" id="stat-hitrate">0%</strong> hit rate
+          <svg class="sparkline" viewBox="0 0 42 14" fill="none" aria-hidden="true">
+            <polyline points="1,12 8,10 15,11 22,6 29,7 36,3 41,2" stroke="#10b981" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span class="telemetry-metric"><strong id="stat-latency">0s</strong> saved</span>
+        <span class="telemetry-metric"><strong class="em" id="stat-usd">$0.00</strong> saved</span>
+      </div>
 
-    <!-- Header -->
-    <div class="fixed top-0 left-0 w-full p-6 flex justify-between items-center z-50 pointer-events-none">
+      <nav class="nav-links">
+        <a href="#code">MCP &amp; API</a>
+        <a href="#pricing">Pricing</a>
+        <a href="/docs">Docs</a>
+        <a href="/onboarding.html">Get Key</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 2. Two-Column Hero + Live Try-It -->
+    <section class="hero">
+      <div class="hero-grid">
         <div>
-            <h1
-                class="font-black text-2xl tracking-tighter uppercase text-slate-800 dark:text-white pointer-events-auto">
-                AgentCache</h1>
-            <p class="text-[10px] font-mono tracking-[0.2em] text-slate-500 uppercase">Save · Govern · Remember</p>
+          <div class="eyebrow">Shared Tool-Call Cache for AI Agents</div>
+          <h1>Stop paying your agents to scrape the <span class="accent">same internet twice.</span></h1>
+          <p class="hero-sub">
+            One REST API and MCP server. Clean LLM-ready Markdown in &lt;40ms from the global cache—or fetched fresh once and shared with every agent after.
+          </p>
+          <div class="cta-row">
+            <a href="/onboarding.html" class="btn btn-primary">Get 500 Free Credits &rarr;</a>
+            <a href="#code" class="btn btn-secondary">Add MCP Server</a>
+          </div>
+          <div class="trust-note">
+            <span class="dot"></span>
+            <span>No credit card required · 1 credit HIT / 5 credits MISS · Works with Claude, Cursor &amp; custom agents</span>
+          </div>
+
+          <div class="hero-kpi-row">
+            <div class="hero-kpi">
+              <div class="label">Warm Hit Latency</div>
+              <div class="value">&lt;40ms</div>
+            </div>
+            <div class="hero-kpi">
+              <div class="label">Hit vs Miss Cost</div>
+              <div class="value">1 vs 5 cr</div>
+            </div>
+            <div class="hero-kpi">
+              <div class="label">Token Overhead</div>
+              <div class="value">-68% avg</div>
+            </div>
+          </div>
         </div>
-        <div class="pointer-events-auto flex items-center gap-2">
-            <a href="/services"
-                class="hidden md:inline-flex px-3 py-2 rounded-full text-xs font-bold tracking-widest uppercase text-slate-500 hover:text-slate-800 dark:hover:text-white transition">Services</a>
-            <a href="/docs"
-                class="hidden md:inline-flex px-3 py-2 rounded-full text-xs font-bold tracking-widest uppercase text-slate-500 hover:text-slate-800 dark:hover:text-white transition">Docs</a>
-            <a href="/create"
-                class="hidden md:inline-flex px-3 py-2 rounded-full text-xs font-bold tracking-widest uppercase text-slate-500 hover:text-slate-800 dark:hover:text-white transition">Playbooks</a>
-            <a href="/start.html"
-                class="hidden md:inline-flex px-3 py-2 rounded-full text-xs font-bold tracking-widest uppercase text-cyan-600 hover:text-cyan-500 transition">For
-                Agents</a>
-            <a href="/signup.html?next=%2Fonboarding.html%3Ffocus%3Ddrift"
-                class="inline-flex px-4 py-2 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black tracking-widest uppercase transition shadow-lg shadow-cyan-500/20">Get
-                Started</a>
-            <button onclick="toggleTheme()"
-                class="p-2 rounded-full bg-slate-200 dark:bg-slate-800 hover:opacity-80 transition">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
-                </svg>
-            </button>
+
+        <!-- Interactive Live Try-It Console -->
+        <div class="panel">
+          <div class="panel-header">
+            <span style="display:inline-flex;align-items:center;gap:8px;">
+              <span class="pulse-dot"></span>
+              <span>LIVE TRY IT · POST /api/v1/fetch/demo</span>
+            </span>
+            <span id="demo-status-label">Ready</span>
+          </div>
+          <div class="tryit-body">
+            <form class="url-form" id="demo-form">
+              <input
+                type="url"
+                id="demo-url"
+                class="url-input"
+                value="https://arxiv.org/abs/1706.03762"
+                placeholder="https://docs.example.com/guide"
+                required
+              />
+              <button type="submit" class="btn btn-primary" id="demo-submit" style="height:42px;padding:0 16px;">Fetch</button>
+            </form>
+
+            <div class="preset-row">
+              <span class="preset-label">Try preset:</span>
+              <button type="button" class="preset-pill active" data-url="https://arxiv.org/abs/1706.03762">arXiv Paper</button>
+              <button type="button" class="preset-pill" data-url="https://docs.stripe.com/api">Stripe Docs</button>
+              <button type="button" class="preset-pill" data-url="https://github.com/honojs/hono">GitHub Repo</button>
+            </div>
+
+            <div class="compare-grid">
+              <div class="status-card miss" id="card-miss">
+                <div class="top">
+                  <span class="badge-miss">● MISS</span>
+                  <span>5 credits</span>
+                </div>
+                <div class="ms" id="miss-ms">—</div>
+                <div class="sub">Origin fetch · warms global cache</div>
+              </div>
+
+              <div class="status-card hit" id="card-hit">
+                <div class="top">
+                  <span class="badge-hit">● HIT</span>
+                  <span>1 credit</span>
+                </div>
+                <div class="ms" id="hit-ms">—</div>
+                <div class="sub" id="hit-speedup">Served from edge cache</div>
+              </div>
+            </div>
+
+            <div class="demo-nudge" id="demo-nudge">
+              <span>Cached globally. Hit Fetch again to feel the cache HIT &rarr;</span>
+              <button type="button" class="copy-mini" id="demo-refetch-btn" style="border-color:var(--emerald-border);color:var(--emerald);">Fetch Again</button>
+            </div>
+
+            <div class="md-preview">
+              <div class="md-preview-bar">
+                <span id="md-meta">Click Fetch to inspect clean LLM-ready Markdown</span>
+                <button type="button" class="copy-mini" id="copy-md-btn">Copy MD</button>
+              </div>
+              <pre id="md-output"># Ready
+Paste any public URL above and click Fetch.
+
+1st request: fetches origin once, strips scripts/nav/footer to clean Markdown, stores globally.
+2nd request: returns from the shared cache in milliseconds for 1 credit.</pre>
+            </div>
+          </div>
         </div>
+      </div>
+    </section>
+
+    <!-- 3. Drop-In Code Tabs + Request Flow -->
+    <section class="section" id="code">
+      <div class="panel">
+        <div class="code-flow-grid">
+          <div class="code-pane">
+            <div class="tab-bar">
+              <div class="tabs">
+                <button type="button" class="tab-btn active" data-tab="mcp">MCP Config</button>
+                <button type="button" class="tab-btn" data-tab="curl">cURL</button>
+                <button type="button" class="tab-btn" data-tab="ts">TypeScript</button>
+              </div>
+              <button type="button" class="copy-mini" id="copy-code-btn">Copy</button>
+            </div>
+            <pre class="code-block" id="code-display"></pre>
+          </div>
+
+          <div class="trace-pane">
+            <div class="section-kicker" style="margin-bottom:2px;">Live Singleflight Flow</div>
+            <div class="trace-step">
+              <span class="trace-dot em"></span>
+              <div><strong>Coalescing concurrent agents</strong><span>20 agents request the same URL simultaneously</span></div>
+            </div>
+            <div class="trace-step">
+              <span class="trace-dot am"></span>
+              <div><strong>1 Origin Fetch (MISS · 5 credits)</strong><span>HTML stripped to clean Markdown &amp; stored with smart TTL</span></div>
+            </div>
+            <div class="trace-step">
+              <span class="trace-dot em"></span>
+              <div><strong>19 Coalesced + All Future HITs (1 credit)</strong><span>&lt;40ms edge response · X-AgentCache: HIT</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Closed-Loop Flywheel -->
+    <section class="section">
+      <div class="section-title-row">
+        <div>
+          <div class="section-kicker">The Flywheel</div>
+          <h2>Every miss warms the cache for every agent on earth.</h2>
+        </div>
+      </div>
+
+      <div class="flywheel-wrap">
+        <div class="flywheel-grid">
+          <div class="fw-card miss-card">
+            <div class="fw-head">
+              <span class="fw-num">1. First Agent Misses</span>
+              <span class="fw-tag am">5 credits</span>
+            </div>
+            <p>Fetches upstream once, coalesces concurrent requests, strips scripts/nav/ads into clean Markdown, and hashes content.</p>
+          </div>
+
+          <div class="fw-arrow">&rarr;</div>
+
+          <div class="fw-card">
+            <div class="fw-head">
+              <span class="fw-num">2. Global Cache Warms</span>
+              <span class="fw-tag">Smart TTL</span>
+            </div>
+            <p>Canonicalizes URLs (strips <code class="mono">utm_*</code>, <code class="mono">fbclid</code>, fragments) with domain-aware TTLs: 7d arXiv/Wiki, 24h docs/GitHub, 15m news.</p>
+          </div>
+
+          <div class="fw-arrow">&rarr;</div>
+
+          <div class="fw-card hit-card">
+            <div class="fw-head">
+              <span class="fw-num">3. Every Next Agent Hits</span>
+              <span class="fw-tag em">1 credit · &lt;40ms</span>
+            </div>
+            <p>Served straight from edge Redis with zero scraping, zero browser spin-up, and ~95% lower unit cost.</p>
+          </div>
+        </div>
+
+        <div class="fw-return">
+          <svg viewBox="0 0 780 26" fill="none" aria-hidden="true">
+            <path d="M740 2 C 740 22, 40 22, 40 2" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="4 4" />
+            <path d="M35 8 L40 2 L46 8" stroke="#10b981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span class="fw-return-label">More agents &rarr; warmer global cache &rarr; higher hit rate &rarr; lower cost per call</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Prepaid Credit Pricing -->
+    <section class="section" id="pricing">
+      <div class="section-title-row">
+        <div>
+          <div class="section-kicker">Unit Economics First</div>
+          <h2>Prepaid credits. No subscriptions. No sales calls.</h2>
+        </div>
+      </div>
+
+      <div class="pricing-grid">
+        <div class="price-card">
+          <div>
+            <div class="price-top"><span class="price-name">Free Starter</span></div>
+            <div class="price-amount">$0</div>
+            <div class="price-credits">500 credits</div>
+            <p class="price-desc">Instant API key. Up to 500 warm HITs or 100 cold MISSes.</p>
+          </div>
+          <a href="/onboarding.html" class="btn btn-secondary" style="width:100%;">Get Free Key</a>
+        </div>
+
+        <div class="price-card">
+          <div>
+            <div class="price-top"><span class="price-name">Starter Pack</span></div>
+            <div class="price-amount">$10</div>
+            <div class="price-credits">10,000 credits</div>
+            <p class="price-desc">Up to 10,000 warm HITs ($0.001/hit). One-time top-up.</p>
+          </div>
+          <button type="button" class="btn btn-secondary buy-pack-btn" data-pack="starter_10" style="width:100%;">Buy Starter Pack</button>
+        </div>
+
+        <div class="price-card featured">
+          <div>
+            <div class="price-top">
+              <span class="price-name">Builder Pack</span>
+              <span class="price-badge">BEST VALUE</span>
+            </div>
+            <div class="price-amount">$50</div>
+            <div class="price-credits">60,000 credits</div>
+            <p class="price-desc">Up to 60,000 warm HITs ($0.00083/hit). Built for production agents.</p>
+          </div>
+          <button type="button" class="btn btn-primary buy-pack-btn" data-pack="builder_50" style="width:100%;">Buy Builder Pack</button>
+        </div>
+
+        <div class="price-card">
+          <div>
+            <div class="price-top"><span class="price-name">Agent Fleet</span></div>
+            <div class="price-amount">$250</div>
+            <div class="price-credits">350,000 credits</div>
+            <p class="price-desc">Up to 350,000 warm HITs ($0.00071/hit) for high-throughput fleets.</p>
+          </div>
+          <button type="button" class="btn btn-secondary buy-pack-btn" data-pack="fleet_250" style="width:100%;">Buy Fleet Pack</button>
+        </div>
+      </div>
+
+      <div class="unit-strip">
+        <span><strong>1 credit</strong> = warm HIT</span>
+        <span><strong>5 credits</strong> = cold MISS</span>
+        <span><strong>Credits never expire</strong></span>
+        <span><strong>GET /api/v1/fetch/peek</strong> is always free</span>
+      </div>
+      <div class="checkout-toast" id="checkout-toast"></div>
+    </section>
+
+    <!-- 6. Technical Proof Strip -->
+    <section class="section">
+      <div class="proof-grid">
+        <div class="proof-card">
+          <h3>Singleflight Coalescing</h3>
+          <p>50 concurrent agents requesting the same uncached URL trigger exactly 1 upstream fetch.</p>
+        </div>
+        <div class="proof-card">
+          <h3>SSRF-Hardened</h3>
+          <p>Loopback, RFC1918 private networks, IPv6 local ranges, and cloud metadata IPs blocked at the edge.</p>
+        </div>
+        <div class="proof-card">
+          <h3>Clean Token Extraction</h3>
+          <p>Focuses on &lt;main&gt;/&lt;article&gt; and strips scripts, navs, and footers for lean LLM context.</p>
+        </div>
+        <div class="proof-card">
+          <h3>Freshness Control</h3>
+          <p>Pass <code class="mono">maxAgeSeconds</code> on any call—or <code class="mono">0</code> to force an immediate origin refresh.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>AgentCache.ai · Shared Web Cache &amp; Execution Infrastructure</span>
+      <div class="footer-links">
+        <a href="/api/v1/fetch/stats">Live Stats JSON</a>
+        <a href="/docs">Docs</a>
+        <a href="/execution.html">Governed Execution</a>
+        <a href="/skill.md">skill.md</a>
+        <a href="/.well-known/agents.json">agents.json</a>
+      </div>
     </div>
-
-    <!-- Main Grid -->
-    <div class="bento-grid pt-24" id="main-grid">
-
-        <!-- Mission Tile (Left Large) -->
-        <div class="tile-mission shadow-2xl group">
-            <div class="text-[10px] font-mono tracking-[0.3em] text-slate-500 absolute top-8 left-8 uppercase">Mission
-                Protocol</div>
-
-            <div id="mission-text" class="cycling-text relative z-10">
-                TRUSTED CONTROL<br>FOR AGENTS
-            </div>
-
-            <p class="mt-8 text-slate-400 max-w-lg text-lg leading-relaxed font-light relative z-10">
-                Govern agent actions before they reach your tools. Connect accounts you own, apply policy and approval, then review what happened in a durable run history. Caching and memory help the approved workflow run faster with less repeated work.
-            </p>
-
-            <div class="mt-8 relative z-10 flex flex-wrap justify-center gap-3">
-                <div class="inline-flex items-center gap-3 rounded-full bg-slate-800 border border-slate-700 px-6 py-4 shadow-2xl group/snippet cursor-pointer transition-all active:scale-95" id="install-snippet" onclick="copyInstall()">
-                    <div class="flex items-center gap-3" id="snippet-inner">
-                        <code class="text-cyan-400 font-mono text-sm">npm install agentcache-node</code>
-                        <div class="flex items-center gap-1">
-                            <i data-lucide="copy" class="w-4 h-4 text-slate-500 group-hover/snippet:text-cyan-400 transition"></i>
-                            <span class="text-[10px] font-mono text-slate-600 group-hover/snippet:text-slate-400 transition uppercase tracking-widest hidden md:inline ml-1">Copy</span>
-                        </div>
-                    </div>
-                </div>
-                <a href="/signup.html?next=%2Fonboarding.html"
-                    class="inline-flex items-center rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 px-6 py-4 text-xs font-black tracking-widest uppercase transition shadow-xl shadow-cyan-500/10">Get your key</a>
-                <a href="/pricing.html#execution-drift-guard"
-                    class="inline-flex items-center rounded-full border border-slate-600 hover:border-cyan-400 text-white px-6 py-4 text-xs font-black tracking-widest uppercase transition">View pilot scope</a>
-                <a href="/governance-console.html"
-                    class="inline-flex items-center rounded-full bg-slate-800 hover:bg-slate-700 text-white px-6 py-4 text-xs font-black tracking-widest uppercase transition shadow-xl shadow-slate-900/20">Open the control plane</a>
-            </div>
-
-            <!-- Pilot measurement proof -->
-            <div class="mt-8 relative z-10">
-                <div class="text-[10px] font-mono tracking-[0.3em] text-slate-600 uppercase mb-2">PILOT PROOF</div>
-                <div class="text-sm font-semibold text-emerald-300">Measure approved, blocked, failed, and completed actions.</div>
-            </div>
-
-            <div class="mt-4 relative z-10 text-[10px] font-mono tracking-[0.16em] uppercase text-slate-500">
-                Quickstart: <span class="text-slate-400">check</span> -> <span class="text-slate-400">miss</span> ->
-                provider -> <span class="text-slate-400">set</span>
-            </div>
-
-            <!-- Background Animation Element -->
-            <div
-                class="absolute inset-0 bg-gradient-to-br from-cyan-900/20 to-transparent opacity-0 group-hover:opacity-100 transition duration-1000">
-            </div>
-
-
-            <div class="absolute bottom-8 right-8 flex gap-2">
-                <span class="w-1.5 h-1.5 bg-green-500 rounded-full animate-ping"></span>
-                <span class="text-[10px] font-mono text-slate-500 tracking-widest">SYSTEM ONLINE</span>
-            </div>
-        </div>
-
-        <!-- Tile 1: Use Cases (Dynamic) -->
-        <div class="tile-side card-bg shadow-xl border border-white/50 group" onmouseenter="hoverCard(this)"
-            onmouseleave="unhoverCard(this)" onclick="openPanel('usecases')">
-            <img src="/assets/studio-dashboard.png"
-                class="absolute inset-0 w-full h-full object-cover opacity-20 group-hover:scale-110 transition duration-1000">
-            <div class="relative z-10 p-8 h-full flex flex-col justify-between">
-                <div>
-                    <h3 class="text-3xl font-black uppercase tracking-tight mb-1">Use Cases</h3>
-                    <p class="text-xs font-mono tracking-widest text-cyan-600 uppercase">LLM + Tool + Memory Paths</p>
-                </div>
-                <!-- Dynamic Content Container -->
-                <div id="usecases-cycle"
-                    class="text-xl font-bold text-slate-700 dark:text-slate-300 h-16 overflow-hidden flex items-end">
-                    <span>Loading...</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Tile 2: Pricing (Dynamic) -->
-        <div class="tile-side card-bg shadow-xl border border-white/50 group"
-            onmouseenter="hoverCard(this); showServicePreview('START FREE', '10,000 requests/month included. No credit card required. Upgrade only when you scale.')"
-            onmouseleave="unhoverCard(this); hideServicePreview()" onclick="openPanel('pricing')">
-            <img src="/assets/console-preview.jpg"
-                class="absolute inset-0 w-full h-full object-cover opacity-20 group-hover:scale-110 transition duration-1000">
-            <div class="relative z-10 p-8 h-full flex flex-col justify-between">
-                <div>
-                    <h3 class="text-3xl font-black uppercase tracking-tight mb-1">Pricing</h3>
-                    <p class="text-xs font-mono tracking-widest text-cyan-600 uppercase">10k Requests/Month Free</p>
-                </div>
-                <!-- Dynamic Content Container -->
-                <div id="pricing-cycle"
-                    class="text-xl font-bold text-slate-700 dark:text-slate-300 h-16 overflow-hidden flex items-end">
-                    <span>Loading...</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Bottom Row: Services + Stats -->
-        <div class="tile-bottom px-8 flex justify-between items-center group">
-            <!-- Left: Services -->
-            <div class="flex items-center gap-6">
-                <!-- Cache Icon -->
-                <div class="group/icon relative cursor-pointer"
-                    onmouseenter="pulseIcon(this); showServicePreview('CACHE', 'Reuse eligible model responses and measure cache behavior across your workflow.')"
-                    onmouseleave="hideServicePreview()" onclick="window.location.href='/services#cache'">
-                    <div
-                        class="w-16 h-16 rounded-2xl bg-white shadow-lg flex items-center justify-center text-3xl group-hover/icon:scale-105 transition">
-                        ⚡️</div>
-                    <div
-                        class="absolute -bottom-8 left-1/2 -translate-x-1/2 text-[10px] font-bold tracking-widest uppercase opacity-0 group-hover/icon:opacity-100 transition">
-                        Cache</div>
-                </div>
-
-                <!-- Memory Icon -->
-                <div class="group/icon relative cursor-pointer"
-                    onmouseenter="pulseIcon(this); showServicePreview('MEMORY', 'Give agents persistent workspace memory that can be retrieved across sessions.')"
-                    onmouseleave="hideServicePreview()" onclick="window.location.href='/services#memory'">
-                    <div
-                        class="w-16 h-16 rounded-2xl bg-white shadow-lg flex items-center justify-center text-3xl group-hover/icon:scale-105 transition">
-                        🧠</div>
-                    <div
-                        class="absolute -bottom-8 left-1/2 -translate-x-1/2 text-[10px] font-bold tracking-widest uppercase opacity-0 group-hover/icon:opacity-100 transition">
-                        Memory</div>
-                </div>
-
-                <!-- Security Icon -->
-                <div class="group/icon relative cursor-pointer"
-                    onmouseenter="pulseIcon(this); showServicePreview('SECURITY', 'Message-level injection checks, policy checks on supported governed actions, and redacted execution records.')"
-                    onmouseleave="hideServicePreview()" onclick="window.location.href='/services#security'">
-                    <div
-                        class="w-16 h-16 rounded-2xl bg-white shadow-lg flex items-center justify-center text-3xl group-hover/icon:scale-105 transition">
-                        🛡️</div>
-                    <div
-                        class="absolute -bottom-8 left-1/2 -translate-x-1/2 text-[10px] font-bold tracking-widest uppercase opacity-0 group-hover/icon:opacity-100 transition">
-                        Security</div>
-                </div>
-
-                <div class="h-12 w-px bg-slate-300 dark:bg-slate-700 mx-4"></div>
-                <div class="text-xl font-black uppercase tracking-tight text-slate-300 dark:text-slate-700 select-none cursor-pointer"
-                    onclick="window.location.href='/services'">
-                    SERVICES</div>
-
-                <div class="h-12 w-px bg-slate-300 dark:bg-slate-700 mx-4"></div>
-                <a href="/services"
-                    class="text-[10px] font-mono tracking-[0.2em] text-slate-500 dark:text-slate-400 uppercase hover:text-slate-300 transition cursor-pointer">
-                    For Developers
-                </a>
-                <a href="/skill.md"
-                    class="text-[10px] font-mono tracking-[0.2em] text-cyan-600 dark:text-cyan-500 uppercase hover:text-cyan-400 transition cursor-pointer">
-                    For Agents
-                </a>
-            </div>
-
-            <!-- Right: Live Stats Cycle -->
-            <div id="stats-cycle" class="flex-1 flex justify-end items-center h-full ml-12">
-                <!-- Content injected by JS -->
-            </div>
-        </div>
-    </div>
-
-    <!-- Slide Up Panel -->
-    <div id="panel" class="slide-panel">
-        <div class="max-w-4xl w-full h-full overflow-y-auto p-12 pt-24 relative">
-            <button onclick="closePanel()"
-                class="absolute top-8 right-8 p-4 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 transition">
-                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12">
-                    </path>
-                </svg>
-            </button>
-
-            <div id="panel-content" class="mt-8 opacity-0 translate-y-8">
-                <!-- Content injected here -->
-            </div>
-        </div>
-    </div>
-
-    <script>
-        // State
-        let contentData = null;
-        let cycles = {}; // Store intervals
-        let isHoveringService = false; // Add state for service hover
-        let activeCycleInterval = null; // Track specific interval for pause/resume
-
-        const FALLBACK_CONTENT = {
-            lanes: [
-                { id: 'mission', title: 'MISSION PROTOCOL', size: 'large', speed: 8000 },
-                { id: 'usecases', title: 'USE CASES', size: 'medium', speed: 4000 },
-                { id: 'stats', title: 'LIVE STATS', size: 'small', speed: 3000 }
-            ],
-            cards: [
-                {
-                    id: 'mission-1',
-                    laneId: 'mission',
-                    template: 'hero',
-                    data: {
-                        title: 'GOVERN TOOL ACTIONS',
-                        subtitle: 'POLICY + AUDIT',
-                        content: 'Apply policy before an agent action and preserve a reviewable record of what happened.'
-                    }
-                },
-                {
-                    id: 'mission-2',
-                    laneId: 'mission',
-                    template: 'hero',
-                    data: {
-                        title: 'PERSISTENT MEMORY',
-                        subtitle: 'STATEFUL AGENTS',
-                        content: 'Store long-lived context so agents can recall facts without token bloat.'
-                    }
-                },
-                {
-                    id: 'mission-3',
-                    laneId: 'mission',
-                    template: 'hero',
-                    data: {
-                        title: 'START FREE',
-                        subtitle: '10K REQUESTS',
-                        content: 'Get started in minutes and scale with namespaces, guardrails, and observability.'
-                    }
-                },
-                {
-                    id: 'case-ai',
-                    laneId: 'usecases',
-                    template: 'standard',
-                    data: {
-                        title: 'LLM Responses',
-                        subtitle: 'SEMANTIC CACHE',
-                        content: 'Reuse equivalent responses across repeated prompts and models.'
-                    }
-                },
-                {
-                    id: 'case-tools',
-                    laneId: 'usecases',
-                    template: 'standard',
-                    data: {
-                        title: 'Tool Calls',
-                        subtitle: 'DETERMINISTIC CACHE',
-                        content: 'Cache high-frequency API and tool outputs to remove redundant work.'
-                    }
-                },
-                {
-                    id: 'price-free',
-                    laneId: 'pricing',
-                    template: 'standard',
-                    data: {
-                        title: 'Community',
-                        subtitle: '$0 / MONTH',
-                        content: '10,000 requests/month with core cache and memory features.'
-                    }
-                },
-                {
-                    id: 'price-pro',
-                    laneId: 'pricing',
-                    template: 'standard',
-                    data: {
-                        title: 'Pro',
-                        subtitle: '$99 / MONTH',
-                        content: '1M requests/month, private namespaces, and extended TTL controls.'
-                    }
-                },
-                {
-                    id: 'stat-requests',
-                    laneId: 'stats',
-                    template: 'stat',
-                    data: { title: 'LIVE', subtitle: 'REQUESTS CACHED', content: 'Serving cached traffic from the edge.' }
-                },
-                {
-                    id: 'stat-latency',
-                    laneId: 'stats',
-                    template: 'stat',
-                    data: { title: '<50ms', subtitle: 'EDGE LATENCY', content: 'Target latency for cache hits.' }
-                }
-            ]
-        };
-
-        function cloneFallbackContent() {
-            return JSON.parse(JSON.stringify(FALLBACK_CONTENT));
-        }
-
-        function normalizeContent(payload) {
-            if (!payload || !Array.isArray(payload.cards) || payload.cards.length === 0) {
-                return cloneFallbackContent();
-            }
-
-            return {
-                lanes: Array.isArray(payload.lanes) && payload.lanes.length ? payload.lanes : cloneFallbackContent().lanes,
-                cards: payload.cards
-            };
-        }
-
-        // DOM Elements
-        const els = {
-            mission: document.getElementById('mission-text'),
-            missionDesc: document.querySelector('.tile-mission p'), // Grab description too
-            usecases: document.getElementById('usecases-cycle'),
-            pricing: document.getElementById('pricing-cycle'),
-            stats: document.getElementById('stats-cycle'),
-            panel: document.getElementById('panel'),
-            panelContent: document.getElementById('panel-content')
-        };
-
-        // Initialize
-        async function init() {
-            // Theme check
-            if (!document.body.classList.contains('dark-mode')) {
-                document.body.classList.add('dark-mode');
-            }
-
-            // Fetch Data
-            try {
-                const res = await fetch('/api/content', { cache: 'no-store' });
-                if (!res.ok) {
-                    throw new Error(`Unexpected status ${res.status}`);
-                }
-                const payload = await res.json();
-                contentData = normalizeContent(payload);
-                
-                // Initialize Savings with real data
-                if (payload.cumulativeSavings) {
-                    currentSavings = payload.cumulativeSavings;
-                }
-            } catch (err) {
-                console.warn('Falling back to local landing content:', err);
-                contentData = cloneFallbackContent();
-            }
-
-            // Start Cycles
-            setupCycles();
-
-            // Animate Entrance
-            anime({
-                targets: '.bento-grid > div',
-                opacity: [0, 1],
-                translateY: [20, 0],
-                delay: anime.stagger(100),
-                easing: 'easeOutExpo',
-                duration: 1200
-            });
-        }
-
-        // Setup Cycles based on API data
-        function setupCycles() {
-            if (!contentData || !Array.isArray(contentData.cards)) return;
-
-            const missionCards = contentData.cards.filter(c => c.laneId === 'mission');
-            const usecaseCards = contentData.cards.filter(c => c.laneId === 'usecases');
-            // Support both pricing and monitor lanes for backward compat
-            const pricingCards = contentData.cards.filter(c => c.laneId === 'pricing').length ?
-                contentData.cards.filter(c => c.laneId === 'pricing') :
-                contentData.cards.filter(c => c.laneId === 'monitor');
-            const statsCards = contentData.cards.filter(c => c.laneId === 'stats');
-
-            startCycle(els.mission, missionCards, 4000);
-            startCycle(els.usecases, usecaseCards, 3000);
-            startCycle(els.pricing, pricingCards, 3500);
-            startCycle(els.stats, statsCards, 3000);
-        }
-
-        // RSVP "Flying" Animation
-        function startCycle(element, cards, speed) {
-            if (!cards || !cards.length || !element) return;
-
-            // Store original data on element for restoring after hover
-            element.dataset.originalCards = JSON.stringify(cards);
-            element.dataset.currentIndex = 0;
-            element.dataset.speed = speed;
-
-            let i = 0;
-            // Initial render
-            renderCard(element, cards[0]);
-
-            const interval = setInterval(() => {
-                // Skip update if hovering logic is overriding (specifically for mission card)
-                if (element.id === 'mission-text' && isHoveringService) return;
-
-                i = (i + 1) % cards.length;
-                element.dataset.currentIndex = i;
-
-                // Anime.js RSVP Transition: Fly OUT (towards user) then Fly IN (from background)
-                anime({
-                    targets: element,
-                    opacity: [1, 0],
-                    scale: [1, 1.5], // Fly towards user
-                    easing: 'easeInExpo',
-                    duration: 300,
-                    complete: () => {
-                        renderCard(element, cards[i]);
-                        anime({
-                            targets: element,
-                            opacity: [0, 1],
-                            scale: [0.8, 1], // Fly in from back
-                            easing: 'easeOutExpo',
-                            duration: 400
-                        });
-                    }
-                });
-            }, speed);
-
-            cycles[element.id] = interval;
-        }
-
-        function renderCard(element, card) {
-            // Check if it's the Mission Hero text or standard card
-            if (!card) return;
-
-            if (card.template === 'hero') {
-                element.innerHTML = card.data.title.replace(' ', '<br>');
-                // Also update description if available and we are rendering main mission
-                if (els.missionDesc && card.data.content) {
-                    els.missionDesc.innerText = card.data.content;
-                    // Simple fade for description to match
-                    anime({
-                        targets: els.missionDesc,
-                        opacity: [0.5, 1],
-                        easing: 'linear',
-                        duration: 300
-                    });
-                }
-            } else if (card.template === 'stat') {
-                element.innerHTML = `
-                    <div class="flex items-center gap-8 w-full justify-end pr-8">
-                        <div class="text-right">
-                            <div class="text-xs font-mono tracking-widest text-slate-500 uppercase mb-1">${card.data.subtitle}</div>
-                            <div class="text-sm text-slate-400 max-w-xs leading-tight">${card.data.content}</div>
-                        </div>
-                        <div class="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-green-400 to-cyan-500 tracking-tighter">${card.data.title}</div>
-                    </div>
-                `;
-            } else {
-                element.innerHTML = `
-                    <div>
-                        <div class="text-indigo-400 text-xs font-mono uppercase mb-1">${card.data.subtitle}</div>
-                        <div>${card.data.title}</div>
-                    </div>
-                `;
-            }
-        }
-
-        // Interactions
-        window.hoverCard = (el) => {
-            anime({
-                targets: el,
-                scale: 1.02,
-                duration: 400,
-                easing: 'easeOutExpo'
-            });
-        };
-
-        window.unhoverCard = (el) => {
-            anime({
-                targets: el,
-                scale: 1.0,
-                duration: 400,
-                easing: 'easeOutExpo'
-            });
-        };
-
-        window.pulseIcon = (el) => {
-            anime({
-                targets: el,
-                scale: [1, 1.2, 1],
-                duration: 600,
-                easing: 'easeOutElastic(1, .5)'
-            });
-        }
-
-        // Service Hover Effects
-        window.showServicePreview = (title, description) => {
-            isHoveringService = true;
-
-            // Immediate update for "RSVP" feel - snap to new content
-            els.mission.innerHTML = title.replace(' ', '<br>');
-            els.missionDesc.innerText = description;
-
-            // Visual pop to indicate change
-            anime({
-                targets: els.mission,
-                scale: [0.9, 1],
-                opacity: [0, 1],
-                duration: 200,
-                easing: 'easeOutExpo'
-            });
-        };
-
-        window.hideServicePreview = () => {
-            isHoveringService = false;
-            // Cycle will resume naturally on next interval, but let's restore current card immediately
-            const cards = JSON.parse(els.mission.dataset.originalCards || '[]');
-            const idx = parseInt(els.mission.dataset.currentIndex || '0');
-            if (cards.length) {
-                renderCard(els.mission, cards[idx]);
-            }
-        };
-
-        // Panel Logic
-        window.openPanel = (laneId) => {
-            // Retrieve cards with fallback for pricing/monitor logic similar to setupCycles
-            let cards = [];
-            if (laneId === 'pricing') {
-                const pricingCards = contentData.cards.filter(c => c.laneId === 'pricing');
-                cards = pricingCards.length ? pricingCards : contentData.cards.filter(c => c.laneId === 'monitor');
-            } else {
-                cards = contentData.cards.filter(c => c.laneId === laneId);
-            }
-
-            if (!cards.length) return;
-
-            // Simple render of all cards in that lane for "Deep Dive"
-            const laneTitleObj = contentData.lanes.find(l => l.id === laneId);
-            const title = laneTitleObj ? laneTitleObj.title : laneId.toUpperCase();
-
-            let html = `<h2 class="text-6xl font-black mb-12 uppercase tracking-tighter text-slate-900 dark:text-white">${title}</h2>`;
-
-            html += '<div class="grid grid-cols-1 md:grid-cols-2 gap-8">';
-            cards.forEach(card => {
-                html += `
-                    <div class="p-8 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                        <div class="text-indigo-500 font-bold tracking-widest text-xs uppercase mb-4">${card.data.subtitle}</div>
-                        <h3 class="font-bold text-3xl mb-4 text-slate-800 dark:text-white">${card.data.title}</h3>
-                        <p class="text-slate-500 text-lg leading-relaxed">${card.data.content}</p>
-                    </div>
-                `;
-            });
-            html += '</div>';
-
-            html += `
-                <div class="mt-16 flex justify-center pb-24">
-                    <button onclick="closePanel()" class="inline-flex items-center gap-2 px-8 py-4 bg-cyan-600 text-white font-bold rounded-full hover:bg-cyan-500 transition shadow-lg hover:shadow-cyan-500/25">
-                        <span>CLOSE PANEL</span>
-                    </button>
-                </div>
-            `;
-
-            els.panelContent.innerHTML = html;
-
-            // Slide Up Panel
-            anime({
-                targets: els.panel,
-                bottom: '0%',
-                easing: 'cubicBezier(0.16, 1, 0.3, 1)', // Apple-style ease
-                duration: 600
-            });
-
-            // Fade in content
-            anime({
-                targets: els.panelContent,
-                opacity: [0, 1],
-                translateY: [20, 0],
-                delay: 200,
-                easing: 'easeOutExpo',
-                duration: 800
-            });
-        };
-
-        window.openServicePanel = (service) => {
-            window.openPanel(service);
-        };
-
-        function getServicePanelContent(type) {
-            const styles = {
-                title: "text-7xl font-black uppercase tracking-tighter mb-4 text-slate-900 dark:text-white",
-                subtitle: "text-xl font-mono text-cyan-500 tracking-widest uppercase mb-12",
-                section: "grid grid-cols-1 lg:grid-cols-2 gap-16 items-center",
-                p: "text-xl text-slate-500 leading-relaxed font-light mb-8",
-                featureList: "space-y-4 font-mono text-sm text-slate-400"
-            };
-
-            const data = {
-                cache: {
-                    title: "Cache Measurement",
-                    subtitle: "Understand Cache Behavior in Your Workflow",
-                    desc: "Track eligible requests, cache hits, and estimated provider spend avoided using the pricing assumptions configured for your models. Measure results in your own workload before projecting savings.",
-                    features: [
-                        "💵 Cache hit and estimated spend reporting",
-                        "⚡️ Exact, semantic & prefix caching",
-                        "📊 Compare results by model and cache layer",
-                        "🔌 Plug-and-play middleware"
-                    ],
-                    visual: "💵"
-                },
-                memory: {
-                    title: "Reasoning Memory",
-                    subtitle: "Resume Across Runs",
-                    desc: "The tenth run starts where the ninth left off. Durable per-agent, per-task reasoning state survives across sessions, retries and scheduled re-runs — so agents stop re-deriving what they already worked out.",
-                    features: [
-                        "🔗 Cross-run reasoning state",
-                        "🧠 Facts & decisions, deduped",
-                        "🎯 Relevance-ranked recall",
-                        "🔒 Private, tenant-isolated namespaces"
-                    ],
-                    visual: "🧠"
-                },
-                security: {
-                    title: "Governed Execution",
-                    subtitle: "Policy Before Tool Actions",
-                    desc: "Connect a provider account you own, limit the workflow to declared actions, apply policy and approval gates, then inspect a redacted record of what happened.",
-                    features: [
-                        "🔐 Encrypted, owner-controlled connections",
-                        "🧭 Tool allowlists and policy evaluation",
-                        "🧑‍⚖️ Human approval gates for governed workflows",
-                        "🧾 Redacted invocation and decision history"
-                    ],
-                    visual: "🛡️"
-                }
-            }[type];
-
-            return `
-                <div class="${styles.section}">
-                    <div>
-                        <h2 class="${styles.title}">${data.title}</h2>
-                        <div class="${styles.subtitle}">${data.subtitle}</div>
-                        <p class="${styles.p}">${data.desc}</p>
-                        <ul class="${styles.featureList}">
-                            ${data.features.map(f => `
-                                <li class="flex items-center gap-4">
-                                    <span class="w-2 h-2 bg-cyan-500 rounded-full"></span>
-                                    ${f}
-                                </li>
-                            `).join('')}
-                        </ul>
-                    </div>
-                    <div class="h-96 bg-gradient-to-br from-slate-800 to-slate-900 rounded-3xl flex items-center justify-center relative overflow-hidden group">
-                        <div class="absolute inset-0 bg-[url('/grid.svg')] opacity-20"></div>
-                        <div class="text-9xl group-hover:scale-110 transition duration-700 ease-in-out cursor-default select-none animate-pulse">${data.visual}</div>
-                    </div>
-                </div>
-            `;
-        }
-
-        window.closePanel = () => {
-            anime({
-                targets: els.panel,
-                bottom: '-100%',
-                easing: 'cubicBezier(0.16, 1, 0.3, 1)',
-                duration: 500
-            });
-        };
-
-        // Copy Implementation
-        window.copyInstall = () => {
-            const text = 'npm install agentcache-node';
-            navigator.clipboard.writeText(text);
-            const el = document.getElementById('snippet-inner');
-            const originalContent = el.innerHTML;
-            
-            // Premium Success State
-            el.innerHTML = `
-                <div class="flex items-center gap-2 text-green-400 animate-bounce">
-                    <i data-lucide="check-circle" class="w-4 h-4"></i>
-                    <code class="font-mono text-sm">VERIFIED & COPIED</code>
-                </div>
-            `;
-            lucide.createIcons();
-            
-            setTimeout(() => { 
-                el.innerHTML = originalContent; 
-                lucide.createIcons(); 
-            }, 1500);
-        };
-
-        // Theme Toggle
-        window.toggleTheme = () => {
-            document.body.classList.toggle('dark-mode');
-        };
-
-        // Run
-        document.addEventListener('DOMContentLoaded', () => {
-            init();
-            lucide.createIcons();
+  </footer>
+
+  <script>
+    const CODE_SNIPPETS = {
+      mcp: `{
+  "mcpServers": {
+    "agentcache": {
+      "command": "npx",
+      "args": ["-y", "agentcache-mcp"],
+      "env": {
+        "AGENTCACHE_API_KEY": "ac_live_your_key"
+      }
+    }
+  }
+}
+// Exposes: agentcache_fetch_url, agentcache_fetch_peek, agentcache_fetch_stats`,
+      curl: `curl -X POST https://agentcache.ai/api/v1/fetch \\
+  -H "Authorization: Bearer ac_live_your_key" \\
+  -H "Content-Type: application/json" \\
+  -d '{"url": "https://arxiv.org/abs/1706.03762"}'`,
+      ts: `const res = await fetch("https://agentcache.ai/api/v1/fetch", {
+  method: "POST",
+  headers: {
+    "Authorization": \`Bearer \${process.env.AGENTCACHE_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ url: "https://docs.stripe.com/api" }),
+});
+const { cache, document } = await res.json();
+console.log(cache.status, cache.latencyMs + "ms", document.estimatedTokens);`
+    };
+
+    let activeTab = 'mcp';
+    const codeDisplay = document.getElementById('code-display');
+    const copyCodeBtn = document.getElementById('copy-code-btn');
+
+    function renderCodeTab(tab) {
+      activeTab = tab;
+      codeDisplay.textContent = CODE_SNIPPETS[tab];
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+    }
+    renderCodeTab('mcp');
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => renderCodeTab(btn.dataset.tab));
+    });
+
+    copyCodeBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(CODE_SNIPPETS[activeTab]);
+        copyCodeBtn.textContent = 'Copied';
+        setTimeout(() => (copyCodeBtn.textContent = 'Copy'), 1400);
+      } catch {}
+    });
+
+    // Live Telemetry Bar
+    async function loadStats() {
+      try {
+        const res = await fetch('/api/v1/fetch/stats');
+        if (!res.ok) return;
+        const data = await res.json();
+        const s = data.stats || {};
+        document.getElementById('stat-urls').textContent = Number(s.uniqueUrlsCached || 0).toLocaleString();
+        document.getElementById('stat-hitrate').textContent = `${((s.hitRate || 0) * 100).toFixed(1)}%`;
+        document.getElementById('stat-latency').textContent = `${Math.round((s.totalLatencySavedMs || 0) / 1000).toLocaleString()}s`;
+        document.getElementById('stat-usd').textContent = `$${Number(s.totalEstimatedSavingsUsd || 0).toFixed(2)}`;
+      } catch {}
+    }
+    loadStats();
+
+    // Interactive Try-It Console
+    const demoForm = document.getElementById('demo-form');
+    const demoUrl = document.getElementById('demo-url');
+    const demoSubmit = document.getElementById('demo-submit');
+    const demoStatusLabel = document.getElementById('demo-status-label');
+    const cardMiss = document.getElementById('card-miss');
+    const cardHit = document.getElementById('card-hit');
+    const missMsEl = document.getElementById('miss-ms');
+    const hitMsEl = document.getElementById('hit-ms');
+    const hitSpeedupEl = document.getElementById('hit-speedup');
+    const demoNudge = document.getElementById('demo-nudge');
+    const mdMeta = document.getElementById('md-meta');
+    const mdOutput = document.getElementById('md-output');
+    const copyMdBtn = document.getElementById('copy-md-btn');
+
+    let lastMissMs = null;
+    let lastMarkdown = '';
+
+    async function runDemoFetch() {
+      const url = demoUrl.value.trim();
+      if (!url) return;
+
+      demoSubmit.disabled = true;
+      demoSubmit.textContent = 'Fetching...';
+      demoStatusLabel.textContent = 'Requesting...';
+
+      const clientStart = performance.now();
+      try {
+        const res = await fetch('/api/v1/fetch/demo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
         });
-    </script>
-</body>
+        const data = await res.json();
+        const roundTripMs = Math.max(1, Math.round(performance.now() - clientStart));
 
+        if (!res.ok) {
+          demoStatusLabel.textContent = `Error ${res.status}`;
+          mdMeta.textContent = data.error || 'Request failed';
+          mdOutput.textContent = JSON.stringify(data, null, 2);
+          return;
+        }
+
+        const isHit = data.cache.hit;
+        const serverMs = data.cache.latencyMs || roundTripMs;
+
+        cardMiss.classList.toggle('active', !isHit);
+        cardHit.classList.toggle('active', isHit);
+
+        if (!isHit) {
+          lastMissMs = serverMs;
+          missMsEl.textContent = `${serverMs}ms`;
+          demoNudge.classList.add('visible');
+          demoStatusLabel.textContent = `MISS · ${serverMs}ms`;
+        } else {
+          hitMsEl.textContent = `${serverMs}ms`;
+          demoNudge.classList.remove('visible');
+          if (lastMissMs && lastMissMs > serverMs) {
+            const pct = Math.min(99.9, ((lastMissMs - serverMs) / lastMissMs) * 100).toFixed(1);
+            hitSpeedupEl.textContent = `${pct}% faster than origin`;
+          } else {
+            hitSpeedupEl.textContent = 'Served warm from global cache';
+          }
+          demoStatusLabel.textContent = `${data.cache.status} · ${serverMs}ms`;
+        }
+
+        const doc = data.document || {};
+        lastMarkdown = doc.markdown || '';
+        mdMeta.textContent = `${data.cache.status} · ${serverMs}ms · ~${(doc.estimatedTokens || 0).toLocaleString()} tokens · TTL ${Math.round((data.cache.ttlSeconds || 0) / 60)}m`;
+        mdOutput.textContent = (doc.title ? `# ${doc.title}\n\n` : '') + (lastMarkdown || '(empty response)');
+
+        loadStats();
+      } catch (err) {
+        demoStatusLabel.textContent = 'Network error';
+        mdMeta.textContent = 'Unable to reach /api/v1/fetch/demo';
+      } finally {
+        demoSubmit.disabled = false;
+        demoSubmit.textContent = 'Fetch';
+      }
+    }
+
+    demoForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      runDemoFetch();
+    });
+
+    document.getElementById('demo-refetch-btn').addEventListener('click', () => runDemoFetch());
+
+    document.querySelectorAll('.preset-pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.preset-pill').forEach((p) => p.classList.remove('active'));
+        pill.classList.add('active');
+        demoUrl.value = pill.dataset.url;
+        lastMissMs = null;
+        missMsEl.textContent = '—';
+        hitMsEl.textContent = '—';
+        hitSpeedupEl.textContent = 'Served from edge cache';
+        cardMiss.classList.remove('active');
+        cardHit.classList.remove('active');
+        runDemoFetch();
+      });
+    });
+
+    copyMdBtn.addEventListener('click', async () => {
+      if (!lastMarkdown) return;
+      try {
+        await navigator.clipboard.writeText(lastMarkdown);
+        copyMdBtn.textContent = 'Copied';
+        setTimeout(() => (copyMdBtn.textContent = 'Copy MD'), 1400);
+      } catch {}
+    });
+
+    // Stripe Credit Pack Checkout
+    const toast = document.getElementById('checkout-toast');
+    document.querySelectorAll('.buy-pack-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const packId = btn.dataset.pack;
+        const originalText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Opening Stripe...';
+        toast.classList.remove('visible');
+
+        try {
+          const savedKey = sessionStorage.getItem('agentcache_api_key') || '';
+          const res = await fetch('/api/v1/fetch/checkout', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(savedKey ? { 'X-API-Key': savedKey } : {}),
+            },
+            body: JSON.stringify({ packId }),
+          });
+          const data = await res.json();
+          if (res.ok && data.checkoutUrl) {
+            window.location.href = data.checkoutUrl;
+            return;
+          }
+          toast.textContent = data.error || 'Checkout unavailable right now. Start with 500 free credits at /onboarding.html.';
+          toast.classList.add('visible');
+        } catch {
+          toast.textContent = 'Network error starting checkout. Start with 500 free credits at /onboarding.html.';
+          toast.classList.add('visible');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = originalText;
+        }
+      });
+    });
+  </script>
+</body>
 </html>
