@@ -34,19 +34,6 @@ async function redis(command: string, ...args: string[]): Promise<any> {
     return data.result;
 }
 
-async function sha256Hex(text: string): Promise<string> {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-// Mock Email Service (Logs to Redis)
-async function sendEmail(to: string, subject: string, body: string): Promise<void> {
-    console.log(`[MOCK EMAIL] To: ${to}, Subject: ${subject}`);
-    const timestamp = new Date().toISOString();
-    const emailLog = JSON.stringify({ to, subject, body, timestamp });
-    await redis('LPUSH', 'logs:emails', emailLog);
-}
-
 /**
  * Stripe Webhook Handler
  */
@@ -62,8 +49,8 @@ async function handler(req: Request): Promise<Response> {
         if (!sig || !STRIPE_WEBHOOK_SECRET) throw new Error('Missing signature or secret');
         event = stripe.webhooks.constructEvent(body, sig, STRIPE_WEBHOOK_SECRET);
     } catch (err: any) {
-        console.error('Webhook signature verification failed:', err.message);
-        return json({ error: `Webhook Error: ${err.message}` }, 400);
+        console.error('Webhook signature verification failed');
+        return json({ error: 'Webhook signature verification failed' }, 400);
     }
 
     try {
@@ -94,8 +81,8 @@ async function handler(req: Request): Promise<Response> {
 
         return json({ received: true });
     } catch (error: any) {
-        console.error('Webhook handler error:', error);
-        return json({ error: error.message }, 500);
+        console.error('Webhook handler error:', error?.name || 'UnknownError');
+        return json({ error: 'Webhook handler failed' }, 500);
     }
 }
 
@@ -104,6 +91,24 @@ async function handler(req: Request): Promise<Response> {
  */
 async function handleCheckoutCompleted(session: Stripe.Checkout.Session, stripe: Stripe) {
     console.log('Checkout completed:', session.id);
+
+    // Handle AgentCache Shared Fetch prepaid credit packs (one-time payment mode)
+    if (session.metadata?.type === 'fetch_credit_pack') {
+        const keyHash = session.metadata.keyHash || '';
+        const credits = Number.parseInt(session.metadata.credits || '0', 10) || 0;
+        if (keyHash && credits > 0) {
+            const fulfilledKey = `fetch_checkout:fulfilled:${session.id}`;
+            const already = await redis('exists', fulfilledKey);
+            if (!already) {
+                await redis('setex', fulfilledKey, String(60 * 60 * 24 * 30), '1');
+                const currentRaw = await redis('get', `fetch_credits:${keyHash}`);
+                const current = Number.parseInt(String(currentRaw || '0'), 10) || 0;
+                await redis('set', `fetch_credits:${keyHash}`, String(current + credits));
+                console.log(`[Stripe Webhook] Fulfilled ${credits} fetch credits for ${keyHash.slice(0, 12)}`);
+            }
+        }
+        return;
+    }
 
     const customerEmail = session.customer_email;
     const customerId = session.customer as string;
@@ -147,22 +152,24 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session, stripe:
             const hashArray = Array.from(new Uint8Array(hashBuffer));
             const hash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('').substring(0, 16);
 
-            await fetch(`${UPSTASH_URL}/hset/key:${hash}/email`, {
+            const keyWrite = await fetch(`${UPSTASH_URL}/hset/key:${hash}/email`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
                 body: JSON.stringify(customerEmail)
             });
+            if (!keyWrite.ok) throw new Error(`Upstash ${keyWrite.status}`);
 
             // 2. Store Usage/Quota info
             const quotas: Record<string, number> = { starter: 25000, pro: 150000, business: 500000 };
-            await fetch(`${UPSTASH_URL}/set/usage:${hash}/monthlyQuota`, {
+            const quotaWrite = await fetch(`${UPSTASH_URL}/set/usage:${hash}/monthlyQuota`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
                 body: JSON.stringify(quotas[plan] || 1000)
             });
+            if (!quotaWrite.ok) throw new Error(`Upstash ${quotaWrite.status}`);
 
             // 3. Store Customer Metadata
-            await fetch(`${UPSTASH_URL}/hset/customer:${customerId}`, {
+            const customerWrite = await fetch(`${UPSTASH_URL}/hset/customer:${customerId}`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json' },
                 body: JSON.stringify([
@@ -174,32 +181,31 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session, stripe:
                     'createdAt', Date.now()
                 ])
             });
+            if (!customerWrite.ok) throw new Error(`Upstash ${customerWrite.status}`);
 
-            console.log('Successfully persisted API key for:', customerEmail);
-        } catch (err) {
-            console.error('Failed to persist to Redis:', err);
-            console.error('CRITICAL: API Key generated but not saved:', { email: customerEmail, apiKey, plan });
+            console.log('Subscription credentials persisted');
+        } catch (err: any) {
+            console.error('Subscription persistence failed:', err?.name || 'UnknownError');
+            throw new Error('Subscription persistence failed');
         }
     } else {
-        console.error('CRITICAL: Upstash credentials missing. API Key not saved.');
+        console.error('Subscription persistence unavailable: storage is not configured');
+        throw new Error('Subscription persistence unavailable');
     }
 
     console.log('New subscription:', {
-        email: customerEmail,
-        apiKey: apiKey,
         plan: plan,
         customerId: customerId,
-        subscriptionId: subscriptionId
+        subscriptionId: subscriptionId,
+        keySuffix: apiKey.slice(-6),
     });
-
-    await sendWelcomeEmail(customerEmail, apiKey, plan);
 
     await sendWelcomeEmail(customerEmail, apiKey, plan);
 
     if (!customerId.startsWith('cus_test_')) {
         await stripe.customers.update(customerId, {
             metadata: {
-                api_key: apiKey,
+                api_key: '',
                 plan: plan
             }
         });
@@ -246,6 +252,7 @@ async function handleSubscriptionUpdated(subscription: Stripe.Subscription, stri
     await stripe.customers.update(customerId, {
         metadata: {
             ...customer.metadata,
+            api_key: '',
             plan: newPlan
         }
     });
@@ -293,14 +300,33 @@ function generateSecureToken(length: number): string {
 }
 
 async function sendWelcomeEmail(email: string, apiKey: string, plan: string) {
-    console.log(`[EMAIL] Welcome email to ${email}`);
-    const emailLog = {
-        to: email,
-        subject: 'Welcome to AgentCache',
-        body: `Welcome to ${plan}. Key: ${apiKey}`,
-        timestamp: new Date().toISOString()
-    };
-    await redis('LPUSH', 'logs:emails', JSON.stringify(emailLog));
+    const resendKey = process.env.RESEND_API_KEY;
+    const sendgridKey = process.env.SENDGRID_API_KEY || process.env.SENDGRID_API;
+    const fromEmail = process.env.MAIL_FROM_EMAIL || 'support@agentcache.ai';
+    const fromName = process.env.MAIL_FROM_NAME || 'AgentCache.ai';
+    const subject = 'Your AgentCache.ai API key';
+    const html = `<h2>Welcome to AgentCache.ai</h2><p>Your ${plan} API key (store it securely):</p><pre>${apiKey}</pre><p>Docs: https://agentcache.ai/docs.html</p>`;
+    const text = `Your AgentCache.ai ${plan} API key: ${apiKey}\nDocs: https://agentcache.ai/docs.html`;
+    if (resendKey) {
+        const response = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${resendKey}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ from: `${fromName} <${fromEmail}>`, to: email, subject, html, text }),
+        });
+        if (!response.ok) throw new Error('Welcome email delivery failed');
+        return;
+    }
+    if (sendgridKey) {
+        const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${sendgridKey}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ personalizations: [{ to: [{ email }] }], from: { email: fromEmail, name: fromName }, subject, content: [{ type: 'text/plain', value: text }, { type: 'text/html', value: html }] }),
+        });
+        if (!response.ok) throw new Error('Welcome email delivery failed');
+        return;
+    }
+    console.error('Welcome email delivery unavailable: email provider is not configured');
+    throw new Error('Welcome email delivery unavailable');
 }
 
 async function sendCancellationEmail(email: string) {

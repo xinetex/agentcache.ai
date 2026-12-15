@@ -12,6 +12,7 @@ import {
 } from '../../src/services/SharedFetchCacheService.js';
 import { redis } from '../../src/lib/redis.js';
 import { app } from '../../src/index.js';
+import { fulfillFetchCreditSession } from '../../src/api/fetch.js';
 
 function createMemoryRedis() {
   const store = new Map<string, any>();
@@ -282,6 +283,45 @@ describe('SharedFetchCacheService', () => {
         headers: { 'X-API-Key': issued.apiKey },
       });
       expect(peekRes.status).toBe(200);
+    });
+
+    it('fulfills Stripe credit pack sessions idempotently (exactly once) and validates /checkout/confirm', async () => {
+      const keyHash = 'test_stripe_key_hash_001';
+      await redis.set(`fetch_credits:${keyHash}`, '500');
+      await redis.del('fetch_checkout:fulfilled:cs_test_idempotent_1');
+
+      const first = await fulfillFetchCreditSession({
+        id: 'cs_test_idempotent_1',
+        payment_status: 'paid',
+        metadata: {
+          type: 'fetch_credit_pack',
+          packId: 'builder_50',
+          credits: '60000',
+          keyHash,
+        },
+      });
+      expect(first.fulfilled).toBe(true);
+      expect(first.alreadyFulfilled).toBe(false);
+      expect(first.creditsAdded).toBe(60000);
+      expect(first.creditsRemaining).toBe(60500);
+
+      // Second call (e.g. webhook + redirect confirm race) must NOT double-credit
+      const second = await fulfillFetchCreditSession({
+        id: 'cs_test_idempotent_1',
+        payment_status: 'paid',
+        metadata: {
+          type: 'fetch_credit_pack',
+          packId: 'builder_50',
+          credits: '60000',
+          keyHash,
+        },
+      });
+      expect(second.fulfilled).toBe(true);
+      expect(second.alreadyFulfilled).toBe(true);
+      expect(second.creditsRemaining).toBe(60500);
+
+      const badConfirm = await app.request('/api/v1/fetch/checkout/confirm?session_id=invalid');
+      expect(badConfirm.status).toBe(400);
     });
   });
 });

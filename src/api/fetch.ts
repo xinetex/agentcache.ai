@@ -64,6 +64,69 @@ function getStripeClient(): Stripe | null {
   return new Stripe(key, { apiVersion: '2025-02-24.acacia' });
 }
 
+async function provisionFetchKey(email: string = ''): Promise<{ apiKey: string; keyHash: string }> {
+  const apiKey = `ac_live_${randomBytes(20).toString('hex')}`;
+  const keyHash = hashKey(apiKey);
+  const principalId = `fetch_user:${keyHash.slice(0, 16)}`;
+  const issuedAt = new Date().toISOString();
+
+  await Promise.all([
+    redis.set(
+      `fetch_keys:${keyHash}`,
+      JSON.stringify({
+        principalId,
+        email: email || null,
+        issuedAt,
+        tier: 'free',
+      })
+    ),
+    redis.setex(
+      `auth:principal:${keyHash}`,
+      60 * 60 * 24 * 30,
+      JSON.stringify({
+        tier: 'free',
+        orgId: null,
+        userId: principalId,
+        principalId,
+        principalKind: 'user',
+        principalAgentId: null,
+      })
+    ),
+    redis.set(`fetch_credits:${keyHash}`, String(DEFAULT_FREE_CREDITS)),
+  ]);
+
+  return { apiKey, keyHash };
+}
+
+export async function fulfillFetchCreditSession(session: {
+  id: string;
+  payment_status?: string | null;
+  metadata?: Record<string, string> | null;
+}): Promise<{ fulfilled: boolean; alreadyFulfilled: boolean; creditsAdded: number; creditsRemaining: number }> {
+  const metadata = session.metadata || {};
+  if (metadata.type !== 'fetch_credit_pack') {
+    return { fulfilled: false, alreadyFulfilled: false, creditsAdded: 0, creditsRemaining: 0 };
+  }
+
+  const keyHash = metadata.keyHash || '';
+  const credits = Number.parseInt(metadata.credits || '0', 10) || 0;
+  if (!keyHash || credits <= 0) {
+    return { fulfilled: false, alreadyFulfilled: false, creditsAdded: 0, creditsRemaining: 0 };
+  }
+
+  const fulfilledKey = `fetch_checkout:fulfilled:${session.id}`;
+  const already = await redis.exists(fulfilledKey);
+  if (already) {
+    const balance = await sharedFetchCacheService.getCreditBalance(keyHash);
+    return { fulfilled: true, alreadyFulfilled: true, creditsAdded: credits, creditsRemaining: balance };
+  }
+
+  // Mark fulfilled before granting to avoid double-credit races between webhook and redirect confirm
+  await redis.setex(fulfilledKey, 60 * 60 * 24 * 30, '1');
+  const balance = await sharedFetchCacheService.grantCredits(keyHash, credits);
+  return { fulfilled: true, alreadyFulfilled: false, creditsAdded: credits, creditsRemaining: balance };
+}
+
 async function handleSharedFetch(c: any, options: SharedFetchOptions) {
   const authError = await authenticateFetchKey(c);
   if (authError) return authError;
@@ -313,7 +376,19 @@ fetchRouter.post('/checkout', async (c) => {
     c.req.header('X-API-Key') ||
     c.req.header('Authorization')?.replace('Bearer ', '') ||
     (typeof body?.apiKey === 'string' ? body.apiKey : '');
-  const keyHash = rawApiKey.startsWith('ac_') ? hashKey(rawApiKey) : '';
+
+  let apiKey = rawApiKey.startsWith('ac_') ? rawApiKey : '';
+  let keyHash = apiKey ? hashKey(apiKey) : '';
+  let provisionedNewKey = false;
+
+  // Guarantee every Stripe checkout is attached to a real API key so paid credits are never orphaned
+  if (!keyHash) {
+    const provisioned = await provisionFetchKey(typeof body?.email === 'string' ? body.email.trim().slice(0, 160) : '');
+    apiKey = provisioned.apiKey;
+    keyHash = provisioned.keyHash;
+    provisionedNewKey = true;
+  }
+
   const appUrl = process.env.APP_URL || 'https://agentcache.ai';
 
   try {
@@ -348,9 +423,56 @@ fetchRouter.post('/checkout', async (c) => {
       checkoutUrl: session.url,
       sessionId: session.id,
       pack,
+      ...(provisionedNewKey ? { apiKey } : {}),
     });
   } catch (err: any) {
     return c.json({ error: err?.message || 'Failed to create Stripe checkout session' }, 502);
+  }
+});
+
+/**
+ * GET /api/v1/fetch/checkout/confirm?session_id=cs_...
+ * Idempotently verifies a paid Stripe Checkout session on redirect back to the homepage
+ * and guarantees credits are reflected immediately even if the webhook is still in flight.
+ */
+fetchRouter.get('/checkout/confirm', async (c) => {
+  const sessionId = c.req.query('session_id');
+  if (!sessionId || !sessionId.startsWith('cs_')) {
+    return c.json({ error: 'Missing or invalid session_id' }, 400);
+  }
+
+  const stripe = getStripeClient();
+  if (!stripe) {
+    return c.json({ error: 'Stripe is not configured in this environment.', code: 'stripe_unconfigured' }, 503);
+  }
+
+  try {
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (session.payment_status !== 'paid') {
+      return c.json(
+        {
+          success: false,
+          paid: false,
+          paymentStatus: session.payment_status,
+        },
+        402
+      );
+    }
+
+    const result = await fulfillFetchCreditSession({
+      id: session.id,
+      payment_status: session.payment_status,
+      metadata: (session.metadata as Record<string, string>) || {},
+    });
+
+    return c.json({
+      success: true,
+      paid: true,
+      packId: session.metadata?.packId || null,
+      ...result,
+    });
+  } catch (err: any) {
+    return c.json({ error: err?.message || 'Failed to verify Stripe session' }, 502);
   }
 });
 
@@ -380,18 +502,11 @@ fetchRouter.post('/webhook', async (c) => {
 
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object as Stripe.Checkout.Session;
-    if (session.metadata?.type === 'fetch_credit_pack') {
-      const fulfilledKey = `fetch_checkout:fulfilled:${session.id}`;
-      const already = await redis.exists(fulfilledKey);
-      if (!already) {
-        const credits = Number.parseInt(session.metadata.credits || '0', 10) || 0;
-        const keyHash = session.metadata.keyHash || '';
-        if (keyHash && credits > 0) {
-          await sharedFetchCacheService.grantCredits(keyHash, credits);
-        }
-        await redis.setex(fulfilledKey, 60 * 60 * 24 * 30, '1');
-      }
-    }
+    await fulfillFetchCreditSession({
+      id: session.id,
+      payment_status: session.payment_status,
+      metadata: (session.metadata as Record<string, string>) || {},
+    });
   }
 
   return c.json({ received: true });
@@ -426,35 +541,7 @@ fetchRouter.post('/keys/free', async (c) => {
     );
   }
 
-  const apiKey = `ac_live_${randomBytes(20).toString('hex')}`;
-  const keyHash = hashKey(apiKey);
-  const principalId = `fetch_user:${keyHash.slice(0, 16)}`;
-  const issuedAt = new Date().toISOString();
-
-  await Promise.all([
-    redis.set(
-      `fetch_keys:${keyHash}`,
-      JSON.stringify({
-        principalId,
-        email: email || null,
-        issuedAt,
-        tier: 'free',
-      })
-    ),
-    redis.setex(
-      `auth:principal:${keyHash}`,
-      60 * 60 * 24 * 30,
-      JSON.stringify({
-        tier: 'free',
-        orgId: null,
-        userId: principalId,
-        principalId,
-        principalKind: 'user',
-        principalAgentId: null,
-      })
-    ),
-    redis.set(`fetch_credits:${keyHash}`, String(DEFAULT_FREE_CREDITS)),
-  ]);
+  const { apiKey } = await provisionFetchKey(email);
 
   return c.json(
     {

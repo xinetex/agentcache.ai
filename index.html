@@ -771,6 +771,11 @@
   </header>
 
   <main class="container">
+    <div id="checkout-success-banner" style="display:none;margin-top:16px;padding:12px 16px;border-radius:10px;border:1px solid var(--emerald-border);background:var(--emerald-soft);font-family:var(--mono);font-size:12.5px;color:var(--emerald);align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <span id="checkout-success-text">Payment confirmed!</span>
+      <button type="button" class="copy-mini open-key-modal" style="border-color:var(--emerald-border);color:var(--emerald);">View API Key &amp; MCP Config</button>
+    </div>
+
     <!-- 2. Two-Column Hero + Live Try-It -->
     <section class="hero">
       <div class="hero-grid">
@@ -1306,9 +1311,21 @@ console.log(cache.status, cache.latencyMs + "ms", document.estimatedTokens);`
       renderCodeTab(activeTab);
     }
 
+    function getSavedApiKey() {
+      return localStorage.getItem('agentcache_api_key') || sessionStorage.getItem('agentcache_api_key') || '';
+    }
+
+    function saveApiKey(apiKey) {
+      if (!apiKey) return;
+      try {
+        localStorage.setItem('agentcache_api_key', apiKey);
+        sessionStorage.setItem('agentcache_api_key', apiKey);
+      } catch {}
+    }
+
     function openKeyModal() {
       keyModal.classList.add('open');
-      const existing = sessionStorage.getItem('agentcache_api_key');
+      const existing = getSavedApiKey();
       if (existing) {
         issuedKeyText.textContent = existing;
         modalMcpJson.textContent = JSON.stringify({
@@ -1361,7 +1378,7 @@ console.log(cache.status, cache.latencyMs + "ms", document.estimatedTokens);`
           freeKeyError.style.display = 'block';
           return;
         }
-        sessionStorage.setItem('agentcache_api_key', data.apiKey);
+        saveApiKey(data.apiKey);
         issuedKeyText.textContent = data.apiKey;
         modalMcpJson.textContent = JSON.stringify(data.mcpConfig, null, 2);
         freeKeyResult.style.display = 'flex';
@@ -1402,7 +1419,7 @@ console.log(cache.status, cache.latencyMs + "ms", document.estimatedTokens);`
         toast.classList.remove('visible');
 
         try {
-          const savedKey = sessionStorage.getItem('agentcache_api_key') || '';
+          const savedKey = getSavedApiKey();
           const res = await fetch('/api/v1/fetch/checkout', {
             method: 'POST',
             headers: {
@@ -1412,14 +1429,18 @@ console.log(cache.status, cache.latencyMs + "ms", document.estimatedTokens);`
             body: JSON.stringify({ packId }),
           });
           const data = await res.json();
+          if (data.apiKey) {
+            saveApiKey(data.apiKey);
+            applyKeyToSnippets(data.apiKey);
+          }
           if (res.ok && data.checkoutUrl) {
             window.location.href = data.checkoutUrl;
             return;
           }
-          toast.textContent = data.error || 'Checkout unavailable right now. Start with 500 free credits at /onboarding.html.';
+          toast.textContent = data.error || 'Checkout unavailable right now. Start with 500 free credits above.';
           toast.classList.add('visible');
         } catch {
-          toast.textContent = 'Network error starting checkout. Start with 500 free credits at /onboarding.html.';
+          toast.textContent = 'Network error starting checkout. Start with 500 free credits above.';
           toast.classList.add('visible');
         } finally {
           btn.disabled = false;
@@ -1427,6 +1448,46 @@ console.log(cache.status, cache.latencyMs + "ms", document.estimatedTokens);`
         }
       });
     });
+
+    // Hydrate saved key into snippets on load + confirm Stripe checkout return
+    const existingSavedKey = getSavedApiKey();
+    if (existingSavedKey) {
+      applyKeyToSnippets(existingSavedKey);
+    }
+
+    (async function handleCheckoutReturn() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('checkout') !== 'success') return;
+      const sessionId = params.get('session_id');
+      const banner = document.getElementById('checkout-success-banner');
+      const bannerText = document.getElementById('checkout-success-text');
+      if (!banner || !bannerText) return;
+
+      banner.style.display = 'flex';
+      bannerText.textContent = 'Verifying your Stripe payment and crediting your API key...';
+
+      if (sessionId && sessionId.startsWith('cs_')) {
+        try {
+          const res = await fetch(`/api/v1/fetch/checkout/confirm?session_id=${encodeURIComponent(sessionId)}`);
+          const data = await res.json();
+          if (res.ok && data.paid) {
+            bannerText.textContent = `Payment confirmed! +${Number(data.creditsAdded || 0).toLocaleString()} credits added · New balance: ${Number(data.creditsRemaining || 0).toLocaleString()} credits.`;
+          } else {
+            bannerText.textContent = data.error || 'Payment received — credits will appear on your API key shortly.';
+          }
+        } catch {
+          bannerText.textContent = 'Payment received — credits will appear on your API key shortly.';
+        }
+      } else {
+        bannerText.textContent = 'Payment confirmed! Your prepaid credits have been added to your API key.';
+      }
+
+      // Clean URL query params so reload does not re-trigger banner
+      try {
+        const cleanUrl = window.location.pathname + window.location.hash;
+        window.history.replaceState({}, document.title, cleanUrl);
+      } catch {}
+    })();
   </script>
 </body>
 </html>
